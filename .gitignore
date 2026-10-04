@@ -1,0 +1,73 @@
+# ---- OS / IDE ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+
+# ---- Environment / secrets ----
+.env
+.env.*
+!.env.example
+/configs/local/**/*
+!/configs/local/.gitkeep
+
+# ---- Rust / Cargo ----
+/target/
+**/target/
+**/*.rs.bk
+!Cargo.lock
+
+# ---- Python / uv ----
+**/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.uv_cache/
+/python/.venv/
+
+# ---- Node / pnpm / frontend ----
+**/node_modules/
+**/dist/
+**/dist-ssr/
+.pnpm-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.local
+
+# ---- AI weights / model caches: external / local only ----
+/models/**/*
+!/models/.gitkeep
+*.gguf
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.msgpack
+
+# ---- Research / runtime data: never commit by default ----
+/data/**/*
+!/data/targets/
+!/data/targets/.gitkeep
+
+# ---- Generated artifacts: disposable by default ----
+/artifacts/**/*
+!/artifacts/.gitkeep
+
+# ---- Disposable workspace ----
+/tmp/**/*
+!/tmp/repomix/
+!/tmp/repomix/.gitkeep
+repomix-output*.xml
+*_report.md
+*.tmp
+*.bak

@@ -1,0 +1,7 @@
+# Declarative backend registry.
+# Implementation names must resolve inside a concrete runtime package.
+[backends.default]
+implementation = "placeholder"
+
+[backends.research]
+implementation = "placeholder"

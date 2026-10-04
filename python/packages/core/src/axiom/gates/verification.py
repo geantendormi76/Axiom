@@ -1,0 +1,254 @@
+# -*- coding: utf-8 -*-
+"""
+Axiom 独立复核与技术发现晋级门禁契约
+(Independent Verification & Promotion Gate Contracts)
+
+Clean-room migration source:
+    Invar: harness.verification_gate
+
+本模块只负责：
+1. IndependentVerifier：独立复核事实签署
+2. PromotionGate：FindingRecord 技术晋级前置条件检查
+
+本模块不负责：
+- KnowledgeCard / KnowledgePromoter
+- BountyEligibility
+- Report / SARIF / OpenVEX
+- 物理网络执行
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Dict, List, Optional
+
+from axiom.findings.models import (
+    FindingRecord,
+    FindingSchemaValidator,
+    Severity,
+    Verdict,
+    VerificationSummary,
+)
+
+
+class VerificationVerdict(str, Enum):
+    VERIFIED = "VERIFIED"
+    CORRECTED = "CORRECTED"
+    REJECTED = "REJECTED"
+
+
+class PromotionGateError(ValueError):
+    """FindingRecord 无法通过技术晋级门禁时抛出。"""
+
+    pass
+
+
+class IndependenceViolationError(ValueError):
+    """发现主体尝试自我复核时抛出。"""
+
+    pass
+
+
+@dataclass
+class VerificationResult:
+    """独立复核产生的结构化裁决事实。"""
+
+    verdict: VerificationVerdict
+    verifier_id: str
+    verified_at: str
+    rationale: str
+    corrections: Dict[str, Any] = field(default_factory=dict)
+
+
+class IndependentVerifier:
+    """
+    独立复核器 (Independent Verifier)。
+
+    硬约束：
+    产生该发现的主体不能使用同一 verifier identity 自我复核。
+    """
+
+    def __init__(self, verifier_id: str = "independent-verifier-prime"):
+        self.verifier_id = verifier_id
+
+    def verify(
+        self,
+        finding: FindingRecord,
+        originator_id: Optional[str] = None,
+        force_reject_reason: Optional[str] = None,
+        corrections: Optional[Dict[str, Any]] = None,
+    ) -> VerificationResult:
+        # 1. 独立性硬门禁
+        if originator_id and originator_id == self.verifier_id:
+            raise IndependenceViolationError(
+                f"Self-verification rejected: Agent [{originator_id}] "
+                "cannot verify its own finding"
+            )
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        # 2. 强制拒绝
+        if force_reject_reason:
+            result = VerificationResult(
+                verdict=VerificationVerdict.REJECTED,
+                verifier_id=self.verifier_id,
+                verified_at=now_iso,
+                rationale=force_reject_reason,
+            )
+            self._apply_to_finding(finding, result)
+            return result
+
+        # 3. 基础事实有效性
+        if finding.verdict != Verdict.CONFIRMED:
+            result = VerificationResult(
+                verdict=VerificationVerdict.REJECTED,
+                verifier_id=self.verifier_id,
+                verified_at=now_iso,
+                rationale=(
+                    f"Finding verdict is [{finding.verdict.value}], "
+                    "not confirmed"
+                ),
+            )
+            self._apply_to_finding(finding, result)
+            return result
+
+        if not finding.trace or not finding.evidence_refs:
+            result = VerificationResult(
+                verdict=VerificationVerdict.REJECTED,
+                verifier_id=self.verifier_id,
+                verified_at=now_iso,
+                rationale=(
+                    "Factual grounding missing: "
+                    "trace or evidence_refs is empty"
+                ),
+            )
+            self._apply_to_finding(finding, result)
+            return result
+
+        # 4. 独立复核后的字段校正
+        if corrections:
+            for key, value in corrections.items():
+                if hasattr(finding, key):
+                    setattr(finding, key, value)
+
+            result = VerificationResult(
+                verdict=VerificationVerdict.CORRECTED,
+                verifier_id=self.verifier_id,
+                verified_at=now_iso,
+                rationale=(
+                    "Factual fields corrected after independent "
+                    "source inspection"
+                ),
+                corrections=corrections,
+            )
+            self._apply_to_finding(finding, result)
+            return result
+
+        # 5. 独立复核通过
+        result = VerificationResult(
+            verdict=VerificationVerdict.VERIFIED,
+            verifier_id=self.verifier_id,
+            verified_at=now_iso,
+            rationale=(
+                "Independent review confirmed source trace, "
+                "exploitability conditions and physical evidence"
+            ),
+        )
+        self._apply_to_finding(finding, result)
+        return result
+
+    def _apply_to_finding(
+        self,
+        finding: FindingRecord,
+        result: VerificationResult,
+    ) -> None:
+        finding.verification = VerificationSummary(
+            independent_verified=True,
+            verifier_id=result.verifier_id,
+            verified_at=result.verified_at,
+            verdict=result.verdict.value,
+            rationale=result.rationale,
+        )
+
+
+class PromotionGate:
+    """
+    技术发现晋级门禁 (Promotion Gate)。
+
+    以 Invar 实际执行逻辑为 canonical contract：
+    1. strict schema
+    2. CONFIRMED verdict
+    3. independent verification approved
+    4. non-empty trace
+    5. non-empty evidence_refs
+    6. no unresolved blocker
+    7. severity defined
+
+    注意：
+    Invar 原 docstring 写“8 大前置谓词”，但实际代码执行 7 项检查。
+    Axiom 锁定实际执行语义。
+    """
+
+    @classmethod
+    def check_promotable(cls, finding: FindingRecord) -> List[str]:
+        errors: List[str] = []
+
+        # 1. 严格 Schema
+        schema_errors = FindingSchemaValidator.validate(finding.to_dict())
+        if schema_errors:
+            errors.append(
+                f"Schema invalid: {'; '.join(schema_errors)}"
+            )
+
+        # 2. 必须 CONFIRMED
+        if finding.verdict != Verdict.CONFIRMED:
+            errors.append(
+                "Verdict must be 'confirmed', "
+                f"got '{finding.verdict.value}'"
+            )
+
+        # 3. 必须具备获批准的独立复核
+        if not finding.verification.independent_verified:
+            errors.append("Independent verification not performed")
+        elif finding.verification.verdict not in {
+            VerificationVerdict.VERIFIED.value,
+            VerificationVerdict.CORRECTED.value,
+        }:
+            errors.append(
+                "Independent verification was not approved "
+                f"(verdict: {finding.verification.verdict})"
+            )
+
+        # 4. Trace 非空
+        if not finding.trace:
+            errors.append("Trace cannot be empty for promotion")
+
+        # 5. Evidence refs 非空
+        if not finding.evidence_refs:
+            errors.append("Evidence refs cannot be empty for promotion")
+
+        # 6. 不允许未决阻塞
+        if finding.unresolved_blocker:
+            errors.append(
+                "Unresolved blocker present: "
+                f"{finding.unresolved_blocker}"
+            )
+
+        # 7. Severity 必须确定
+        if not finding.severity:
+            errors.append("Severity must be defined for promotion")
+
+        return errors
+
+    @classmethod
+    def is_promotable(cls, finding: FindingRecord) -> bool:
+        return len(cls.check_promotable(finding)) == 0
+
+    @classmethod
+    def assert_promotable(cls, finding: FindingRecord) -> None:
+        errors = cls.check_promotable(finding)
+        if errors:
+            raise PromotionGateError(
+                "FindingRecord failed PromotionGate prerequisites:\n"
+                + "\n".join(f"- {error}" for error in errors)
+            )

@@ -1,0 +1,6 @@
+# Keep the project on a known toolchain family.
+# Pin an exact version here once the project's supported toolchain is established.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "input": {
+    "maxFileSize": 2000000
+  },
+  "output": {
+    "filePath": "tmp/repomix/project-handoff.xml",
+    "filePathStyle": "target-relative",
+    "style": "xml",
+    "compress": true,
+    "patterns": [
+      { "pattern": "HANDOFF.md", "compress": false },
+      { "pattern": "README.md", "compress": false },
+      { "pattern": "configs/**/*", "compress": false },
+      { "pattern": "**/Cargo.toml", "compress": false },
+      { "pattern": "**/pyproject.toml", "compress": false },
+      { "pattern": "**/package.json", "compress": false },
+      { "pattern": "docs/ai/*.md", "compress": false }
+    ],
+    "headerText": "【全局拓扑骨架交接包】源码默认启用基于 Tree-sitter 的结构压缩；元配置、架构契约与 HANDOFF.md 保持完整。若需要具体实现细节，请直接读取真实源码。",
+    "fileSummary": true,
+    "directoryStructure": true,
+    "includeFullDirectoryStructure": true,
+    "includeEmptyDirectories": false,
+    "files": true,
+    "removeComments": false,
+    "removeEmptyLines": true,
+    "showLineNumbers": false,
+    "truncateBase64": true
+  },
+  "include": [
+    "HANDOFF.md",
+    "README.md",
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "package.json",
+    "pnpm-workspace.yaml",
+    "crates/**/*",
+    "python/**/*",
+    "node/**/*",
+    "configs/**/*",
+    "docs/ai/*.md"
+  ],
+  "ignore": {
+    "useGitignore": true,
+    "useDotIgnore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "tmp/**",
+      "artifacts/**",
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/target/**",
+      "**/.venv/**",
+      "models/**",
+      "data/**"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  },
+  "tokenCount": {
+    "encoding": "o200k_base"
+  }
+}

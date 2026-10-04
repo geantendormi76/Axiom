@@ -1,0 +1,9 @@
+{
+  "name": "axiom-workspace",
+  "private": true,
+  "scripts": {
+    "node:typecheck": "pnpm --dir node typecheck",
+    "node:test": "pnpm --dir node test",
+    "node:build": "pnpm --dir node build"
+  }
+}
