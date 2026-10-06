@@ -6,7 +6,11 @@ Phase 2: D3 研究引擎与图谱因果边界深度加固 (Research Engine & Bou
 
 import unittest
 
-from axiom.brain.scope import ResearchScope, RoEEnforcementGate  # noqa: F401
+from axiom.brain.scope import (
+    CanaryAuthorizationRecord,
+    ResearchScope,
+    RoEEnforcementGate,  # noqa: F401 (保留导入以对齐 RoE 前置门禁符号，测试内未直接调用)
+)
 from axiom.ast.models import EndpointIR
 from axiom.graph.models import (
     ObservationRef,
@@ -31,7 +35,14 @@ class D3ResearchBoundaryNegativeContractTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.graph = ResearchGraph(run_id="RUN-PHASE2-RED")
-        self.scope = ResearchScope(target_domain="target.local")
+        auth_record = CanaryAuthorizationRecord(
+            authorization_id="AUTH-TEST-FIXTURE",
+            target_domain="target.local",
+            authorized_by="test-fixture",
+            authorized_at="2026-10-06T00:00:00Z",
+            valid_until="2026-10-07T00:00:00Z",
+        )
+        self.scope = ResearchScope(target_domain="target.local", authorization_record=auth_record)
         self.endpoint_id = "GET:/api/v1/users"
         self.graph.project_endpoint(self.endpoint_id, "GET", "/api/v1/users")
         self.hyp_id = "H-AUTH-TEST"

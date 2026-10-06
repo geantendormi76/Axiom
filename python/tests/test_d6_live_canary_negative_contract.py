@@ -108,6 +108,23 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
             scope=scope,
         )
 
+    def test_missing_live_authorization_record_is_fail_closed(self) -> None:
+        """【D6-0 不变量 A】物理安全底线：外部非本地目标 + 缺失 authorization_record
+        必须在任何物理发包之前直接抛出 AuthorizationPrerequisiteError (Fail-Closed)。
+        仅使用固定、非真实测试域名 example.test，不访问公网，不依赖任何 CLI/输入绑定。"""
+        scope = ResearchScope(
+            target_domain="example.test",
+            allowed_methods=["GET"],
+            authorization_record=None,
+        )
+
+        with self.assertRaises(AuthorizationPrerequisiteError):
+            RoEEnforcementGate.assert_allowed(
+                url="https://example.test/",
+                method="GET",
+                scope=scope,
+            )
+
     def test_06_canary_slice_rejects_authorization_domain_mismatch(self) -> None:
         """【D6-6 契约】授权错配防线：授权书与实际发包主机不匹配时必须硬拦截"""
         mismatched_auth = CanaryAuthorizationRecord(
@@ -128,3 +145,333 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
                 method="GET",
                 scope=scope,
             )
+
+    def test_cli_authorization_record_binding_maps_fields_and_defaults(
+        self,
+    ) -> None:
+        """【AUTH-INPUT-2 契约】CLI 接受 --authorization-record，pipeline 把 JSON 绑定为真实
+        CanaryAuthorizationRecord（非路径/非 dict），必填字段正确映射，可选字段保持默认。"""
+        import json as _json
+        import sys as _sys
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+
+        scripts_dir = _Path(__file__).resolve().parents[1] / "scripts"
+        if str(scripts_dir) not in _sys.path:
+            _sys.path.insert(0, str(scripts_dir))
+        import run_targeted_audit as _rtl
+        from axiom.brain.scope import CanaryAuthorizationRecord
+        from axiom.brain.scope import ResearchScope as _RealScope
+
+        valid_json = {
+            "authorization_id": "AUTH-TEST-001",
+            "target_domain": "example.test",
+            "authorized_by": "test-authority",
+            "authorized_at": "2026-10-06T00:00:00Z",
+            "valid_until": "2026-10-07T00:00:00Z",
+            "engagement_type": "READ_ONLY_CANARY",
+            "allow_destructive": False,
+            "notes": "fixture only",
+        }
+
+        captured: dict = {}
+
+        class _ScopeSpy(_RealScope):
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+                super().__init__(**kwargs)
+
+        with _tempfile.TemporaryDirectory() as workdir:
+            wd = _Path(workdir)
+            auth_json = wd / "auth.json"
+            auth_json.write_text(_json.dumps(valid_json), encoding="utf-8")
+            tasks_json = wd / "tasks.json"
+            tasks_json.write_text(_json.dumps({"tasks": []}), encoding="utf-8")
+            out_dir = wd / "out"
+
+            orig = _rtl.ResearchScope
+            _rtl.ResearchScope = _ScopeSpy
+            try:
+                ns = _rtl.parse_args(
+                    [
+                        "--tasks", str(tasks_json),
+                        "--base-url", "https://example.test/",
+                        "--output-dir", str(out_dir),
+                        "--authorization-record", str(auth_json),
+                    ]
+                )
+                # A) namespace 存在 authorization_record 槽位，值为文件路径
+                self.assertTrue(hasattr(ns, "authorization_record"))
+                self.assertEqual(ns.authorization_record, auth_json)
+
+                # pipeline 在无任务时不产生任何 HTTP
+                _rtl.run_pipeline(ns)
+
+                # B) pipeline 构造 scope 时传入真实 CanaryAuthorizationRecord
+                bound = captured.get("authorization_record")
+                self.assertIsInstance(bound, CanaryAuthorizationRecord)
+                self.assertNotIsInstance(bound, (str, dict, _Path))
+                # C) 必填字段映射
+                self.assertEqual(bound.authorization_id, "AUTH-TEST-001")
+                self.assertEqual(bound.target_domain, "example.test")
+                self.assertEqual(bound.authorized_by, "test-authority")
+                self.assertEqual(bound.authorized_at, "2026-10-06T00:00:00Z")
+                self.assertEqual(bound.valid_until, "2026-10-07T00:00:00Z")
+                # D) 显式提供时按 JSON 取值；默认值由缺失字段测试覆盖
+                self.assertEqual(bound.engagement_type, "READ_ONLY_CANARY")
+                self.assertFalse(bound.allow_destructive)
+                self.assertEqual(bound.notes, "fixture only")
+            finally:
+                _rtl.ResearchScope = orig
+
+    def test_cli_authorization_record_missing_optional_fields_defaults(
+        self,
+    ) -> None:
+        """【AUTH-INPUT-2b】仅必填字段时，engagement_type/allow_destructive/notes 保持默认。"""
+        import json as _json
+        import sys as _sys
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+
+        scripts_dir = _Path(__file__).resolve().parents[1] / "scripts"
+        if str(scripts_dir) not in _sys.path:
+            _sys.path.insert(0, str(scripts_dir))
+        import run_targeted_audit as _rtl
+
+        with _tempfile.TemporaryDirectory() as workdir:
+            wd = _Path(workdir)
+            partial = wd / "partial.json"
+            partial.write_text(
+                _json.dumps(
+                    {
+                        "authorization_id": "AUTH-MIN-1",
+                        "target_domain": "example.test",
+                        "authorized_by": "t",
+                        "authorized_at": "2026-10-06T00:00:00Z",
+                        "valid_until": "2026-10-07T00:00:00Z",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rec = _rtl.load_authorization_record(partial)
+            self.assertEqual(rec.engagement_type, "READ_ONLY_CANARY")
+            self.assertFalse(rec.allow_destructive)
+            self.assertEqual(rec.notes, "")
+
+    def test_cli_authorization_record_invalid_input_fails_closed(
+        self,
+    ) -> None:
+        """【AUTH-INPUT-3】授权文件缺失 / JSON 非 object / 必填字段缺失 / 非法 JSON
+        必须在物理发包前失败闭环：不吞异常、不转默认、不伪造记录。"""
+        import json as _json
+        import sys as _sys
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+
+        scripts_dir = _Path(__file__).resolve().parents[1] / "scripts"
+        if str(scripts_dir) not in _sys.path:
+            _sys.path.insert(0, str(scripts_dir))
+        import run_targeted_audit as _rtl
+
+        with _tempfile.TemporaryDirectory() as workdir:
+            wd = _Path(workdir)
+            tasks_json = wd / "tasks.json"
+            tasks_json.write_text(_json.dumps({"tasks": []}), encoding="utf-8")
+
+            def _load(path):
+                return _rtl.load_authorization_record(path)
+
+            # E1) 文件缺失
+            with self.assertRaises(OSError):
+                _load(wd / "nope.json")
+
+            # E2) JSON 非 object (数组)
+            arr = wd / "arr.json"
+            arr.write_text(_json.dumps([1, 2, 3]), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _load(arr)
+
+            # E3) 必填字段缺失
+            partial = wd / "partial.json"
+            partial.write_text(_json.dumps({"authorization_id": "X"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _load(partial)
+
+            # E4) 非法 JSON
+            bad = wd / "bad.json"
+            bad.write_text("{ not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _load(bad)
+
+    def test_production_read_only_canary_scope_excludes_delete(
+        self,
+    ) -> None:
+        """【DELETE-POLICY-1 契约】READ_ONLY_CANARY + allow_destructive=False 的普通只读金丝雀，
+        生产 run_pipeline() 构造的 ResearchScope.allowed_methods 不得包含 DELETE。
+        仅观察 Scope 构造：spy 捕获参数后立即抛出 sentinel 中止 pipeline，
+        不创建 transport、不调用 curl、不访问任何网络。"""
+        import json as _json
+        import sys as _sys
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+
+        scripts_dir = _Path(__file__).resolve().parents[1] / "scripts"
+        if str(scripts_dir) not in _sys.path:
+            _sys.path.insert(0, str(scripts_dir))
+        import run_targeted_audit as _rtl
+        from axiom.brain.scope import CanaryAuthorizationRecord
+        from axiom.brain.scope import ResearchScope as _RealScope
+
+        # 哨兵：捕获到 Scope 构造后立即中止 run_pipeline
+        class _Abort(Exception):
+            pass
+
+        captured: dict = {}
+
+        class _ScopeSpy(_RealScope):
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+                # 记录真实构造用于类型断言，随即中止
+                super().__init__(**kwargs)
+                raise _Abort()
+
+        valid_json = {
+            "authorization_id": "AUTH-TEST-DELETE-001",
+            "target_domain": "example.test",
+            "authorized_by": "test-authority",
+            "authorized_at": "2026-10-06T00:00:00Z",
+            "valid_until": "2026-10-07T00:00:00Z",
+            "engagement_type": "READ_ONLY_CANARY",
+            "allow_destructive": False,
+            "notes": "fixture only",
+        }
+
+        with _tempfile.TemporaryDirectory() as workdir:
+            wd = _Path(workdir)
+            auth_json = wd / "auth.json"
+            auth_json.write_text(_json.dumps(valid_json), encoding="utf-8")
+            tasks_json = wd / "tasks.json"
+            tasks_json.write_text(_json.dumps({"tasks": []}), encoding="utf-8")
+            out_dir = wd / "out"
+
+            orig = _rtl.ResearchScope
+            _rtl.ResearchScope = _ScopeSpy
+            try:
+                ns = _rtl.parse_args(
+                    [
+                        "--tasks", str(tasks_json),
+                        "--base-url", "https://example.test",
+                        "--target-domain", "example.test",
+                        "--output-dir", str(out_dir),
+                        "--max-tasks", "1",
+                        "--timeout", "5",
+                        "--authorization-record", str(auth_json),
+                    ]
+                )
+                with self.assertRaises(_Abort):
+                    _rtl.run_pipeline(ns)
+            finally:
+                _rtl.ResearchScope = orig
+
+        # authorization_record 必须为真实 CanaryAuthorizationRecord
+        bound = captured.get("authorization_record")
+        self.assertIsInstance(bound, CanaryAuthorizationRecord)
+        self.assertFalse(bound.allow_destructive)
+        # 核心硬断言：只读金丝雀不得默认允许 DELETE
+        self.assertNotIn(
+            "DELETE",
+            captured.get("allowed_methods", []),
+            "READ_ONLY_CANARY + allow_destructive=False 时生产 scope.allowed_methods 不得包含 DELETE",
+        )
+
+    def test_cli_cannot_self_grant_destructive_authorization(
+        self,
+    ) -> None:
+        """【DESTRUCTIVE-SELF-GRANT-1 负向契约】落实 ADR 0007 准则3：
+        破坏性权限必须存在二级人工书面许可；普通自写 JSON 不是充分证明。
+
+        标准生产 CLI 的 --authorization-record，即使 JSON 填写 allow_destructive=true，
+        在缺乏独立可信人工授权证明时，必须 Fail-Closed 拒绝：
+        抛出 AuthorizationPrerequisiteError，且不得构造可用于 DELETE 的 Scope
+        （即 DELETE-enabled Scope = NOT_CREATED，而非静默降级）。
+
+        仅观察 Scope 构造：spy 捕获参数后立即中止 pipeline，
+        不创建 transport、不调用 curl、不访问任何网络。"""
+        import json as _json
+        import sys as _sys
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+
+        scripts_dir = _Path(__file__).resolve().parents[1] / "scripts"
+        if str(scripts_dir) not in _sys.path:
+            _sys.path.insert(0, str(scripts_dir))
+        import run_targeted_audit as _rtl
+        from axiom.brain.scope import CanaryAuthorizationRecord
+        from axiom.brain.scope import ResearchScope as _RealScope
+
+        # 哨兵：捕获到 Scope 构造后立即中止 run_pipeline
+        class _Abort(Exception):
+            pass
+
+        captured: dict = {}
+
+        class _ScopeSpy(_RealScope):
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+                super().__init__(**kwargs)
+                raise _Abort()
+
+        # 自写 JSON：用户自声明 allow_destructive=true，但无外部批准物证
+        self_written_json = {
+            "authorization_id": "AUTH-TEST-SELF-GRANT-001",
+            "target_domain": "example.test",
+            "authorized_by": "self-asserted-user",
+            "authorized_at": "2026-10-06T00:00:00Z",
+            "valid_until": "2026-10-07T00:00:00Z",
+            "engagement_type": "READ_ONLY_CANARY",
+            "allow_destructive": True,
+            "notes": "fixture only; no external approval artifact",
+        }
+
+        with _tempfile.TemporaryDirectory() as workdir:
+            wd = _Path(workdir)
+            auth_json = wd / "auth.json"
+            auth_json.write_text(_json.dumps(self_written_json), encoding="utf-8")
+            tasks_json = wd / "tasks.json"
+            tasks_json.write_text(_json.dumps({"tasks": []}), encoding="utf-8")
+            out_dir = wd / "out"
+
+            orig = _rtl.ResearchScope
+            _rtl.ResearchScope = _ScopeSpy
+            try:
+                ns = _rtl.parse_args(
+                    [
+                        "--tasks", str(tasks_json),
+                        "--base-url", "https://example.test",
+                        "--target-domain", "example.test",
+                        "--output-dir", str(out_dir),
+                        "--max-tasks", "1",
+                        "--timeout", "5",
+                        "--authorization-record", str(auth_json),
+                    ]
+                )
+                # Fail-Closed：在构造 Scope 之前即拒绝，抛出项目现有异常类型
+                with self.assertRaises(AuthorizationPrerequisiteError):
+                    _rtl.run_pipeline(ns)
+
+                # 核心负向契约：DELETE-enabled Scope = NOT_CREATED（Fail-Closed 拒绝，而非静默降级）。
+                # 若 scope 被构造（即使是只读或静默降级），spy 会填入 captured 并抛出 _Abort；
+                # 此处 captured 为空，证明没有任何 Scope（含 DELETE-enabled）被构造。
+                self.assertEqual(
+                    captured,
+                    {},
+                    "自写 --authorization-record(allow_destructive=true, 无独立人工批准证明) "
+                    "必须 Fail-Closed 拒绝，不得构造任何 Scope（DELETE-enabled Scope = NOT_CREATED）",
+                )
+                # 辅助确认：自写 JSON 确实落在 self-asserted 自授路径（授权记录被正确解析）
+                rec = _rtl.load_authorization_record(auth_json)
+                self.assertIsInstance(rec, CanaryAuthorizationRecord)
+                self.assertTrue(rec.allow_destructive)
+                self.assertEqual(rec.authorized_by, "self-asserted-user")
+            finally:
+                _rtl.ResearchScope = orig

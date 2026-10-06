@@ -24,10 +24,13 @@ from axiom.ast.models import EndpointIR
 from axiom.audit.checkpoint import AuditCheckpoint, compute_plan_digest
 from axiom.audit.trace import ExecutionTraceRecorder
 from axiom.brain.hypothesis import EvidenceSufficiency, ResearchCase, ResearchDecision, ResearchExecutionResult, SecurityInvariant
-from axiom.brain.scope import ResearchScope
+from axiom.brain.scope import (  # noqa: F401
+    AuthorizationPrerequisiteError,
+    CanaryAuthorizationRecord,
+    ResearchScope,
+)
 from axiom.brain.research_loop import ResearchLoopConfig, ResearchLoopContext, run_research_loop
 from axiom.findings.models import (
-    Candidate,
     CandidateFingerprint,
     CanonicalFactors,
     ExecutionRecord,
@@ -36,7 +39,6 @@ from axiom.findings.models import (
     Severity,
     TraceStep,
     Verdict,
-    VerificationSummary,
 )
 from axiom.gates.bounty_eligibility import BountyEligibilityGate
 from axiom.gates.verification import IndependentVerifier, PromotionGate
@@ -60,6 +62,48 @@ from axiom.verifier.fresh_verifier import (
 )
 
 
+def load_authorization_record(path: Optional[Path]) -> Optional[CanaryAuthorizationRecord]:
+    """从 --authorization-record 指向的 JSON 文件读取法定授权凭证。
+
+    - 路径为 None 时返回 None (外部目标由 RoEEnforcementGate 保持 Fail-Closed)。
+    - JSON 顶层必须为 object；必填字段缺失或 JSON 非法时立即失败。
+    - 不吞异常、不把非法 JSON 转成默认授权、不伪造默认/example 记录继续执行。
+    - engagement_type / allow_destructive / notes 缺失时保持 CanaryAuthorizationRecord 默认值。
+    """
+    if path is None:
+        return None
+    raw_text = path.read_text(encoding="utf-8")
+    data = json.loads(raw_text)
+    if not isinstance(data, dict):
+        raise ValueError(
+            f"Authorization record JSON at '{path}' must be a top-level object, "
+            f"got {type(data).__name__}"
+        )
+    required = [
+        "authorization_id",
+        "target_domain",
+        "authorized_by",
+        "authorized_at",
+        "valid_until",
+    ]
+    missing = [key for key in required if key not in data]
+    if missing:
+        raise ValueError(
+            f"Authorization record JSON at '{path}' missing required field(s): "
+            f"{', '.join(missing)}"
+        )
+    return CanaryAuthorizationRecord(
+        authorization_id=data["authorization_id"],
+        target_domain=data["target_domain"],
+        authorized_by=data["authorized_by"],
+        authorized_at=data["authorized_at"],
+        valid_until=data["valid_until"],
+        engagement_type=data.get("engagement_type", "READ_ONLY_CANARY"),
+        allow_destructive=data.get("allow_destructive", False),
+        notes=data.get("notes", ""),
+    )
+
+
 def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Axiom 靶向任务实证审计与金丝雀主控管线")
     parser.add_argument("--tasks", type=Path, required=True, help="靶标任务 JSON/JSONL 文件路径")
@@ -68,6 +112,12 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--target-domain", type=str, default="", help="法定授权测试域名 (默认自动从 base-url 解析)")
     parser.add_argument("--max-tasks", type=int, default=1, help="本次审计/金丝雀执行的最大任务上限 (默认 1)")
     parser.add_argument("--timeout", type=int, default=5, help="单次网络请求超时秒数")
+    parser.add_argument(
+        "--authorization-record",
+        type=Path,
+        default=None,
+        help="法定授权凭证 JSON 文件路径 (缺失时外部目标保持 Fail-Closed)",
+    )
     return parser.parse_args(args)
 
 
@@ -78,9 +128,26 @@ def run_pipeline(args: argparse.Namespace) -> int:
     # 1. 确定授权测试范围 (RoE Scope)
     parsed_base = urlparse(args.base_url)
     target_domain = args.target_domain or parsed_base.hostname or "127.0.0.1"
+    # 处理法定授权凭证输入：未提供时返回 None，由 RoEEnforcementGate 对外部目标保持 Fail-Closed
+    auth_record = load_authorization_record(args.authorization_record)
+    # 破坏性 Fail-Closed（落实 ADR 0007 准则3）：
+    # 当前项目尚未定义可信二级人工批准输入机制，因此标准 --authorization-record
+    # 输入的 allow_destructive=True 不能凭自写 JSON 自行获得 destructive 权限。
+    # 必须立即拒绝（而非静默降级为 False）：拒绝发生在构造 ResearchScope 与
+    # HttpTransport 之前，因此不会构造可用于 DELETE 的 scope，不会创建 transport，
+    # 不会进入任何网络执行路径。不发明 approval_id/signature/issuer_role 等新模型。
+    if auth_record is not None and auth_record.allow_destructive:
+        raise AuthorizationPrerequisiteError(
+            "allow_destructive=true requires an independently authorized destructive "
+            "approval; the standard authorization record input cannot self-grant "
+            "destructive permission"
+        )
+    # 只读优先策略：auth_record is None 或 allow_destructive=False → 只读集合，不含 DELETE。
+    allowed_methods = ["GET", "POST", "PUT"]
     scope = ResearchScope(
         target_domain=target_domain,
-        allowed_methods=["GET", "POST", "PUT", "DELETE"],
+        allowed_methods=allowed_methods,
+        authorization_record=auth_record,
     )
 
     # 2. 读取任务清单并计算防漂移哈希

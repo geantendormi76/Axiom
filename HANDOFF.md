@@ -16,10 +16,10 @@
 | Project Identity | Security Research Capability Platform for Pi Agent | `[DECISION]` | AD-01 (D1) FROZEN |
 | Architecture Status | D1–D7 Canonical Decisions Register FROZEN | `[DECISION]` | `docs/ai/AXIOM-ARCHITECTURE-DECISIONS.md` |
 | Roadmap Status | Phases 0–7 Execution Core Complete (All Exit Gates Certified) | `[FACT]` | Verified via automated test suites |
-| Current State | **PHASE_7_CLOSED / MONOREPO_RELEASE_ACCEPTANCE** | `[FACT]` | All 8 Roadmap phases successfully closed |
-| Last Known Good Baseline | Python: 248 passed (15.54s); Rust: 15 passed (0.36s); Ruff: 0 errors | `[FACT]` | 100% offline regression green |
+| Current State | **MVP_PREFLIGHT_CERTIFIED / READY_FOR_AUTHORIZED_CANARY** | `[FACT]` | Full monorepo final acceptance sweep certified green |
+| Last Known Good Baseline | Python: 254 passed (16.39s); Rust: 14 passed (0.08s); Node: 1 passed (0.59ms); Ruff: 0 errors | `[FACT]` | 100% offline regression green |
 | Primary Product Shape | Pure Headless CLI & Process-Oriented Framework | `[DECISION]` | Zero GUI / Web noise (ADR-004) |
-| Snapshot Timestamp | 2026-10-06T21:30:00+09:00 | `[FACT]` | Clean-room certified state snapshot |
+| Snapshot Timestamp | 2026-10-06T22:44:58+08:00 | `[FACT]` | Clean-room certified state snapshot (D6 live-canary authorization hardening cycle) |
 
 ---
 
@@ -46,11 +46,9 @@ Axiom 是专属于本地 **Pi Agent** 的确定性安全研究与漏洞确权机
 
 ## 4. Next Single Action
 
-`[TODO]`
-> **Unique Next Action: Run full monorepo multi-language release acceptance sweep and generate release digest.**
-> Execute:
-> `(cargo test --workspace && pnpm --dir node test && (cd python && uv run pytest -q && uv run ruff check packages tests))`
-> Confirm all 3 workspaces report 100% GREEN, certifying the operable MVP milestone.
+`[DONE]` → **`[TODO]`**
+> **Unique Next Action: Plan the first authorized live canary slice.**
+> Full monorepo multi-language release acceptance sweep already certified green (Rust 14/14, Node 1/1, Python 254/254, Ruff 0 errors). The MVP preflight baseline is locked and fail-closed live authorization is certified. The next single action is to design and scope the first authorized external live-canary slice (legal authorization record + read-only `GET`/`HEAD` only, `allow_destructive=False`), per AD-07.
 
 ---
 
@@ -78,10 +76,10 @@ Axiom 是专属于本地 **Pi Agent** 的确定性安全研究与漏洞确权机
 
 ```text
 [Verification Baseline Snapshot]
-  ├─ Python uv workspace:  uv run pytest -q ➔ 248 passed in 15.54s (0 failed, 0 skipped)
-  ├─ Python Ruff linter:   uv run ruff check packages tests ➔ All checks passed! (0 errors, 0 warnings)
-  ├─ Rust cargo workspace: cargo test --workspace ➔ 15 passed in 0.36s (0 failed)
-  ├─ Node pnpm workspace:  pnpm --dir node test ➔ smoke.test.ts passed
+  ├─ Python uv workspace:  uv run pytest -q ➔ 254 passed in 16.39s (0 failed, 0 skipped)
+  ├─ Python Ruff linter:   uv run ruff check packages tests scripts ➔ All checks passed! (0 errors, 0 warnings)
+  ├─ Rust cargo workspace: cargo test --workspace ➔ 14 passed in 0.08s (0 failed)
+  ├─ Node pnpm workspace:  pnpm --dir node test ➔ core package exports marker constant (1/1 passed)
   └─ Working tree status:  Clean / Hermetic configuration locked
 ```
 
@@ -101,6 +99,13 @@ Axiom 是专属于本地 **Pi Agent** 的确定性安全研究与漏洞确权机
 | **Phase 7** | Production Hardening | `DONE` | 纠正将 429 限流与网络断流误判为防守成功的真值归纳漏洞，确定性单射为 `RATE_LIMITED` / `TRANSPORT_FAILED`；验证撕裂日志自愈与哈希防漂移 | `axiom.brain.research_loop`<br>`axiom.audit.checkpoint`<br>`axiom.audit.trace` |
 
 ---
+
+### 8.1 本周周期已完成安全加固 (D6 Live Canary Authorization Hardening)
+
+- **Fail-Closed 外部目标授权硬拦截**：`RoEEnforcementGate.assert_allowed()` 对非本地 (非 `127.0.0.1` / `localhost`) 的实弹目标，在物理发包前强制校验 `CanaryAuthorizationRecord`；无授权记录或授权不覆盖目标主机时立即抛 `AuthorizationPrerequisiteError` 拒绝 (Fail-Closed)。
+- **封死特权自授**：CLI 标准授权输入声明 `allow_destructive=true` 即被一票否决，普通授权记录无法自我升级为破坏性授权。
+- **贯通 CLI `--authorization-record` 授权供应链**：`--authorization-record` 指向的 JSON 法定授权凭证完整绑定至 `ResearchScope.authorization_record`，端到端可追溯。
+- **scripts/ 静态 Lint 债务清零**：`assemble_triage_tasks.py` 与 `triage_dual_track_comparator.py` 的 F401 / B904 / B905 / F841 全部修复，`ruff check packages tests scripts` 全仓 0 errors。
 
 ## 9. Changed Files
 
@@ -369,7 +374,7 @@ Final Acceptance & Operable MVP Tagging [CURRENT 🟢]
    (cd "$REPO_ROOT/python" && uv run pytest -q && uv run ruff check packages tests)
    (cd "$REPO_ROOT" && cargo test --workspace)
    ```
-   确认必须输出 `248 passed`、`0 errors`、`15 passed`；
+   确认必须输出 `254 passed`、`0 errors`、`14 passed`；
 3. **核准 CURRENT OBJECTIVE 与 NEXT SINGLE ACTION**；
 4. **仅执行单步动作**，严禁跨阶段抢跑或大范围推倒重构。
 
@@ -396,14 +401,14 @@ Final Acceptance & Operable MVP Tagging [CURRENT 🟢]
 ## 23. Reproducibility Status
 
 > **`FULLY REPRODUCIBLE`**  
-> 核心接口、因果全真值链、状态机、双语言编译与 263 项自动化回归测试均在本地环境 100% 离线确定性通过。
+> 核心接口、因果全真值链、状态机、跨语言编译与 269 项自动化回归测试 (Python 254 + Rust 14 + Node 1) 均在本地环境 100% 离线确定性通过。
 
 ---
 
 ## 24. Handoff Self-Check
 
 - [x] 新 AI 是否清楚当前到底在做什么？（清楚：Phase 0–7 核心全部封版，进行最终全工作区发布验收）
-- [x] 新 AI 是否知道最后一次成功状态？（清楚：Python 248 passed, Rust 15 passed, Ruff 0 errors）
+- [x] 新 AI 是否知道最后一次成功状态？（清楚：Python 254 passed, Rust 14 passed, Node 1 passed, Ruff 0 errors）
 - [x] 新 AI 是否知道最后修改了哪些文件？（清楚：详见 Changed Files 清单）
 - [x] 新 AI 是否知道为什么这么设计？（清楚：详见 ADR Register 与 failure registry）
 - [x] 新 AI 是否知道哪些行为不能破坏？（清楚：详见 Engineering Invariants）

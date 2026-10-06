@@ -12,7 +12,7 @@ SRC_DIR = REPO_ROOT / "python" / "packages" / "core" / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from axiom.triage.dispatcher import TriageDispatcher, TriageTask
+from axiom.triage.dispatcher import TriageDispatcher
 
 
 def parse_args() -> argparse.Namespace:

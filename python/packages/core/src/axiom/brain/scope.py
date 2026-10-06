@@ -109,14 +109,6 @@ class RoEEnforcementGate:
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
 
-        # 0. 外部实弹目标授权凭证覆盖性断言
-        is_local = host in {"127.0.0.1", "localhost", "::1"}
-        if not is_local and scope.authorization_record is not None:
-            if not scope.authorization_record.is_valid_for(host):
-                raise AuthorizationPrerequisiteError(
-                    f"Authorization record '{scope.authorization_record.authorization_id}' does not cover host '{host}'"
-                )
-
         # 1. 域名资产授权边界校验 (Host Scope Check)
         tgt = scope.target_domain.lower()
         is_target = (host == tgt) or host.endswith("." + tgt)
@@ -146,3 +138,15 @@ class RoEEnforcementGate:
             raise RoEBoundaryViolationError(
                 f"Path '{path}' violates excluded paths constraint: {scope.excluded_paths}"
             )
+
+        # 4. 外部实弹目标授权凭证覆盖性断言 (Fail-Closed)
+        is_local = host in {"127.0.0.1", "localhost", "::1"}
+        if not is_local:
+            if scope.authorization_record is None:
+                raise AuthorizationPrerequisiteError(
+                    f"External target '{host}' has no authorization record; failing closed before any physical request"
+                )
+            if not scope.authorization_record.is_valid_for(host):
+                raise AuthorizationPrerequisiteError(
+                    f"Authorization record '{scope.authorization_record.authorization_id}' does not cover host '{host}'"
+                )

@@ -9,6 +9,7 @@ from axiom.graph import ResearchGraph
 from axiom.graph import HypothesisMemoryState, ObservationRef
 from axiom.tools.contracts import HttpSendSpec
 from axiom.brain import ResearchScope
+from axiom.brain.scope import CanaryAuthorizationRecord
 from axiom.planner import ExperimentCandidate
 from axiom.planner import InformationGainPlanner
 
@@ -20,10 +21,18 @@ class InformationGainPlannerContractTests(unittest.TestCase):
         self.target_url = "https://api.ikuai8.com/api/v1/orders/99901"
         self.graph.project_endpoint(self.endpoint_id, "GET", "/api/v1/orders/99901", "asset:api.ikuai8.com")
 
+        auth_record = CanaryAuthorizationRecord(
+            authorization_id="AUTH-TEST-FIXTURE",
+            target_domain="api.ikuai8.com",
+            authorized_by="test-fixture",
+            authorized_at="2026-10-06T00:00:00Z",
+            valid_until="2026-10-07T00:00:00Z",
+        )
         self.scope = ResearchScope(
             target_domain="ikuai8.com",
             allowed_methods=["GET", "POST"],
-            excluded_paths=["/api/v1/forbidden"]
+            excluded_paths=["/api/v1/forbidden"],
+            authorization_record=auth_record,
         )
 
     def test_01_refuted_hypothesis_has_zero_information_gain(self) -> None:

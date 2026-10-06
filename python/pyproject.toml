@@ -44,5 +44,6 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# 单测文件在加载前需动态配置 sys.path，允许模块级导入位于 sys.path 语句之后
+# 单测文件与脚本在加载前需动态配置 sys.path，允许模块级导入位于 sys.path 语句之后
 "tests/*" = ["E402"]
+"scripts/*" = ["E402"]

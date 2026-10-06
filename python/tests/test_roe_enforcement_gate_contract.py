@@ -7,7 +7,8 @@ Phase 9.7-A Scope & Rules of Engagement (RoE) 前置安全门禁契约测试
 """
 import unittest
 
-from axiom.brain import (
+from axiom.brain.scope import (
+    CanaryAuthorizationRecord,
     OutOfScopeError,
     ResearchScope,
     RoEBoundaryViolationError,
@@ -18,12 +19,20 @@ from axiom.brain import (
 class RoEEnforcementGateContractTests(unittest.TestCase):
 
     def setUp(self) -> None:
+        auth_record = CanaryAuthorizationRecord(
+            authorization_id="AUTH-TEST-FIXTURE",
+            target_domain="api.ikuai8.com",
+            authorized_by="test-fixture",
+            authorized_at="2026-10-06T00:00:00Z",
+            valid_until="2026-10-07T00:00:00Z",
+        )
         self.scope = ResearchScope(
             target_domain="ikuai8.com",
             included_subdomains=["api.ikuai8.com", "cloud.ikuai8.com"],
             excluded_paths=["/api/v1/auth/logout", "/danger/*", "/admin/wipe_database"],
             allowed_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
             authorization_boundary="AUTHORIZED_SRC_ENGAGEMENT_V1",
+            authorization_record=auth_record,
         )
 
     def test_01_target_within_scope_passes_roe_gate(self) -> None:

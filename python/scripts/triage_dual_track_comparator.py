@@ -26,7 +26,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlparse
 
 SCRIPT_VERSION = "0.2.0-phase1"
@@ -296,7 +296,7 @@ def validate_prediction_rows(predictions: list[dict[str, Any]], endpoints: list[
 
     aligned: list[dict[str, Any]] = []
     mismatches: list[str] = []
-    for idx, (pred, endpoint) in enumerate(zip(predictions, endpoints)):
+    for idx, (pred, endpoint) in enumerate(zip(predictions, endpoints, strict=True)):
         pred_id = str(first(pred, ["endpoint_id", "id"], ""))
         expected_id = endpoint["endpoint_id"]
         if pred_id != expected_id:
@@ -536,7 +536,7 @@ def main() -> int:
     timing_prepare = time.perf_counter()
     rows: list[dict[str, Any]] = []
     source_status: dict[str, int] = {}
-    for endpoint, neural in zip(endpoints, neural_rows):
+    for endpoint, neural in zip(endpoints, neural_rows, strict=True):
         code_slice, status = extract_code_slice(args.raw_js, endpoint["source_file"], endpoint["source_line"], args.code_radius)
         source_status[status] = source_status.get(status, 0) + 1
         row = {
@@ -564,7 +564,6 @@ def main() -> int:
     merge_ms = (time.perf_counter() - merge_start) * 1000.0
 
     pool_a, pool_b, pool_c = build_pools(rows, args.pool_b_size, args.pool_c_size, args.neural_top_k)
-    pool_a_surfaces = {r["surface_id"] for r in pool_a}
 
     report_path = args.output_dir / "triage_dual_track_v2.jsonl"
     pools_path = args.output_dir / "triage_pools_v2.json"
@@ -703,5 +702,5 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except ComparatorError as exc:
         print(f"[X] {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
 
