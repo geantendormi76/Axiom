@@ -126,14 +126,16 @@ class IndependentVerifier:
             return result
 
         # 3. 基础事实有效性
-        if finding.verdict != Verdict.CONFIRMED:
+        #    仅当发现已被显式标记为 REJECTED 时才拒绝独立复核；
+        #    NEEDS_VALIDATION (待晋级) 与 CONFIRMED 均可进入事实核验。
+        if finding.verdict == Verdict.REJECTED:
             result = VerificationResult(
                 verdict=VerificationVerdict.REJECTED,
                 verifier_id=self.verifier_id,
                 verified_at=now_iso,
                 rationale=(
                     f"Finding verdict is [{finding.verdict.value}], "
-                    "not confirmed"
+                    "cannot be independently verified"
                 ),
             )
             self._apply_to_finding(finding, result)
@@ -266,6 +268,67 @@ class PromotionGate:
             errors.append("Severity must be defined for promotion")
 
         return errors
+
+    @classmethod
+    def promote(
+        cls,
+        finding: FindingRecord,
+        verification_result: VerificationResult,
+        severity: Optional[Severity] = None,
+        root_cause: Optional[str] = None,
+    ) -> FindingRecord:
+        """
+        系统唯一的单一晋级边 (Single Promotion Edge)。
+        权威地将 FindingRecord 从 NEEDS_VALIDATION 状态跃迁至 CONFIRMED。
+
+        全局仅允许此处产生 Verdict.CONFIRMED 的合法跃迁；生产主链严禁在
+        门禁之外私自盖章 (task_finding.verdict = Verdict.CONFIRMED)。
+        """
+        if finding.verdict != Verdict.NEEDS_VALIDATION:
+            raise PromotionGateError(
+                f"Only findings in NEEDS_VALIDATION can be promoted, "
+                f"got '{finding.verdict.value}'"
+            )
+
+        if (
+            verification_result.verdict
+            not in {
+                VerificationVerdict.VERIFIED.value,
+                VerificationVerdict.CORRECTED.value,
+            }
+        ):
+            raise PromotionGateError(
+                f"Independent verification was not approved: "
+                f"{verification_result.verdict.value} "
+                f"({verification_result.rationale})"
+            )
+
+        eff_severity = severity or finding.severity
+        if not eff_severity:
+            raise PromotionGateError("Severity must be defined for promotion")
+
+        eff_root_cause = root_cause or finding.root_cause
+        if not eff_root_cause:
+            raise PromotionGateError("Root cause must be defined for promotion")
+
+        # 绑定权威复核签名
+        finding.verification = VerificationSummary(
+            independent_verified=True,
+            verifier_id=verification_result.verifier_id,
+            verified_at=verification_result.verified_at,
+            verdict=verification_result.verdict.value,
+            rationale=verification_result.rationale,
+        )
+
+        # 唯一合法跃迁边
+        finding.verdict = Verdict.CONFIRMED
+        finding.severity = eff_severity
+        finding.root_cause = eff_root_cause
+        finding.unresolved_blocker = None
+
+        # 最终前置断言审计 (严格 Schema, trace, evidence_refs)
+        cls.assert_promotable(finding)
+        return finding
 
     @classmethod
     def is_promotable(cls, finding: FindingRecord) -> bool:

@@ -199,7 +199,7 @@ class Candidate:
                     verdict=v_verdict_str,
                     rationale=getattr(verification_summary, "rationale", ""),
                 )
-        eff_verdict = Verdict.CONFIRMED if verdict is None else verdict
+        eff_verdict = Verdict.NEEDS_VALIDATION if verdict is None else verdict
         finding = FindingRecord.from_candidate(
             candidate=self,
             run_id=run_id,

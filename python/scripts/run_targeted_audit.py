@@ -39,7 +39,7 @@ from axiom.findings.models import (
     VerificationSummary,
 )
 from axiom.gates.bounty_eligibility import BountyEligibilityGate
-from axiom.gates.verification import PromotionGate
+from axiom.gates.verification import IndependentVerifier, PromotionGate
 from axiom.oracle.denial import (
     DenialObservation,
     DeterministicDenialClassifier,
@@ -116,6 +116,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     transport = HttpTransport(scope=scope, default_timeout=args.timeout)
     fresh_verifier = FreshSandboxVerifier(verifier_id="fresh-verifier-prime", scope=scope)
+    # 独立复核法官 (身份与物理复验者 fresh-verifier-prime 严格分立)
+    independent_verifier = IndependentVerifier(verifier_id="independent-verifier-audit")
 
     with ExecutionTraceRecorder(
         run_id=run_id,
@@ -252,18 +254,20 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
                 v_res = fresh_verifier.verify_poc(poc=poc_spec, invariant=target_inv, endpoint=endpoint)
                 if v_res.is_reproduced:
-                    task_finding.verdict = Verdict.CONFIRMED
-                    task_finding.severity = Severity.HIGH
-                    task_finding.root_cause = "Authentication boundary defeated by variant transformation"
-                    task_finding.unresolved_blocker = None
-                    task_finding.verification = VerificationSummary(
-                        independent_verified=True,
-                        verifier_id=fresh_verifier.verifier_id,
-                        verdict="VERIFIED",
+                    # 独立复核法官签署因果事实 (originator 与 verifier 身份严格分立)
+                    v_sign = independent_verifier.verify(
+                        finding=task_finding,
+                        originator_id="hunter-loop-agent",
+                    )
+                    # 单一晋级边：唯一允许产生 CONFIRMED 的合法跃迁入口
+                    task_finding = PromotionGate.promote(
+                        finding=task_finding,
+                        verification_result=v_sign,
+                        severity=Severity.HIGH,
+                        root_cause="Authentication boundary defeated by variant transformation",
                     )
                     unit.status = CoverageStatus.COVERED
 
-                    PromotionGate.assert_promotable(task_finding)
                     bounty_res = BountyEligibilityGate.evaluate(
                         finding=task_finding,
                         scope=scope,

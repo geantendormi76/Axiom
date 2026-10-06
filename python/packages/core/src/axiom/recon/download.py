@@ -21,9 +21,12 @@ import re
 from typing import Any, Callable, Iterable, List, Optional
 from urllib.parse import urlsplit
 
-import httpx
-
-from axiom.recon.katana import is_target_host
+from axiom.brain.scope import (
+    OutOfScopeError,
+    RoEBoundaryViolationError,
+    ResearchScope,
+)
+from axiom.tools.transport import HttpTransport
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -105,10 +108,11 @@ class JavaScriptDownloader:
         self,
         output_dir: Path | str,
         target: Optional[str] = None,
+        scope: Optional[ResearchScope] = None,
         timeout: float = 15.0,
         verify_tls: bool = True,
         custom_headers: Optional[dict[str, str]] = None,
-        transport: Optional[httpx.BaseTransport] = None,
+        transport: Optional[HttpTransport] = None,
     ) -> None:
         self.output_dir = Path(output_dir)
         self.target = target
@@ -117,95 +121,48 @@ class JavaScriptDownloader:
         self.headers = {"User-Agent": DEFAULT_USER_AGENT}
         if custom_headers:
             self.headers.update(custom_headers)
-        self.transport = transport
 
-    def _create_client(self) -> httpx.Client:
-        return httpx.Client(
-            verify=self.verify_tls,
-            timeout=self.timeout,
-            headers=self.headers,
-            transport=self.transport,
-            follow_redirects=True,
-        )
+        # 统一单一 RoE：未显式提供 scope 时，由 target 自动派生 ResearchScope，
+        # 杜绝下载器内部再自建第二份范围判定逻辑。
+        if scope is None and target is not None:
+            scope = ResearchScope(target_domain=target)
+        self.scope = scope
 
-    def download_single(
-        self,
-        url: str,
-        client: Optional[httpx.Client] = None,
-    ) -> DownloadRecord:
-        """执行单文件下载、原子落盘与 SHA256 存证"""
+        # 统一门面依赖：所有实际出网 100% 委托 HttpTransport (底层即 Tool Gateway)。
+        self.transport = transport or HttpTransport(scope=self.scope)
+
+    def download_single(self, url: str) -> DownloadRecord:
+        """执行单文件下载、原子落盘与密码学存证
+
+        所有物理发包统一经由 self.transport (HttpTransport / Tool Gateway) 完成；
+        作用域越界 (越界域名 / 排除路径 / 非授权动词) 由底层 RoE 网关一票否决，
+        OutOfScopeError / RoEBoundaryViolationError 天然冒泡，绝不静默吞异常。
+        """
         parsed = urlsplit(url)
         hostname = (parsed.hostname or "unknown-host").lower().rstrip(".")
 
-        # 1. 授权范围前置门禁断言
-        if self.target and not is_target_host(hostname, self.target):
-            return DownloadRecord(
-                source_url=url,
-                hostname=hostname,
-                file_path="",
-                sha256="",
-                size_bytes=0,
-                status="FAILED",
-                error_message=f"Host out of scope: {hostname} not in {self.target}",
-            )
-
         target_file = destination_path(self.output_dir, url)
 
-        # 2. 幂等性校验：如果本地文件已完好存在，自动计算哈希并标记 SKIPPED
+        # 1. 幂等性校验：如果本地文件已完好存在，直接复用既有物证并标记 SKIPPED
         if target_file.is_file() and target_file.stat().st_size > 0:
             content_bytes = target_file.read_bytes()
-            existing_hash = compute_sha256(content_bytes)
             return DownloadRecord(
                 source_url=url,
                 hostname=hostname,
                 file_path=str(target_file.resolve()),
-                sha256=existing_hash,
+                sha256=compute_sha256(content_bytes),
                 size_bytes=len(content_bytes),
                 status="SKIPPED",
                 status_code=200,
             )
 
-        # 3. 准备物理目录
-        target_file.parent.mkdir(parents=True, exist_ok=True)
-        temp_file = target_file.with_name(f"{target_file.name}.tmp")
-
-        # 4. 执行物理网络发包与原子落盘
-        active_client = client or self._create_client()
-        own_client = client is None
-
+        # 2. 经统一传输层门面发包；越界异常在此天然冒泡，不进入 FAILED 静默分支
         try:
-            resp = active_client.get(url)
-            if resp.status_code != 200:
-                return DownloadRecord(
-                    source_url=url,
-                    hostname=hostname,
-                    file_path="",
-                    sha256="",
-                    size_bytes=0,
-                    status="FAILED",
-                    status_code=resp.status_code,
-                    error_message=f"HTTP status {resp.status_code}",
-                )
-
-            body_bytes = resp.content
-            digest = compute_sha256(body_bytes)
-
-            # 原子写入：先写入临时文件，再执行原子替换，确保绝对不留下损坏碎片
-            temp_file.write_bytes(body_bytes)
-            temp_file.replace(target_file)
-
-            return DownloadRecord(
-                source_url=url,
-                hostname=hostname,
-                file_path=str(target_file.resolve()),
-                sha256=digest,
-                size_bytes=len(body_bytes),
-                status="SUCCESS",
-                status_code=200,
-            )
+            resp = self.transport.request(method="GET", url=url)
+        except (OutOfScopeError, RoEBoundaryViolationError):
+            raise
         except Exception as exc:
-            if temp_file.exists():
-                temp_file.unlink(missing_ok=True)
+            # 非作用域的网络层异常优雅降级为 FAILED，保证批处理不中断
             return DownloadRecord(
                 source_url=url,
                 hostname=hostname,
@@ -215,9 +172,43 @@ class JavaScriptDownloader:
                 status="FAILED",
                 error_message=str(exc),
             )
-        finally:
-            if own_client:
-                active_client.close()
+
+        if resp.status_code != 200:
+            return DownloadRecord(
+                source_url=url,
+                hostname=hostname,
+                file_path="",
+                sha256="",
+                size_bytes=0,
+                status="FAILED",
+                status_code=resp.status_code,
+                error_message=f"HTTP status {resp.status_code}",
+            )
+
+        # 3. 物证直接继承：落盘 resp.raw_bytes，存证直接复用 resp.content_hash，
+        #    严禁重新计算导致第二物证链
+        body_bytes = resp.raw_bytes
+
+        # 4. 原子写入：先写入临时文件，再执行原子替换，确保绝对不留下损坏碎片
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        temp_file = target_file.with_name(f"{target_file.name}.tmp")
+        try:
+            temp_file.write_bytes(body_bytes)
+            temp_file.replace(target_file)
+        except Exception:
+            if temp_file.exists():
+                temp_file.unlink(missing_ok=True)
+            raise
+
+        return DownloadRecord(
+            source_url=url,
+            hostname=hostname,
+            file_path=str(target_file.resolve()),
+            sha256=resp.content_hash,
+            size_bytes=len(resp.raw_bytes),
+            status="SUCCESS",
+            status_code=resp.status_code,
+        )
 
     def download_batch(
         self,
@@ -234,26 +225,26 @@ class JavaScriptDownloader:
         skipped_cnt = 0
         failed_cnt = 0
 
-        # 全局复用长连接池客户端
-        with self._create_client() as shared_client:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-                future_map = {
-                    executor.submit(self.download_single, u, shared_client): u
-                    for u in unique_urls
-                }
+        # 并发线程安全：每个并发任务 100% 复用 self.download_single，
+        # 确保每一个并发请求全部穿透统一传输层门面 (HttpTransport / Tool Gateway)。
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            future_map = {
+                executor.submit(self.download_single, u): u
+                for u in unique_urls
+            }
 
-                for future in concurrent.futures.as_completed(future_map):
-                    rec = future.result()
-                    records.append(rec)
-                    if rec.status == "SUCCESS":
-                        success_cnt += 1
-                    elif rec.status == "SKIPPED":
-                        skipped_cnt += 1
-                    else:
-                        failed_cnt += 1
+            for future in concurrent.futures.as_completed(future_map):
+                rec = future.result()
+                records.append(rec)
+                if rec.status == "SUCCESS":
+                    success_cnt += 1
+                elif rec.status == "SKIPPED":
+                    skipped_cnt += 1
+                else:
+                    failed_cnt += 1
 
-                    if on_progress:
-                        on_progress(rec)
+                if on_progress:
+                    on_progress(rec)
 
         # 排序保持确定性
         records.sort(key=lambda r: r.source_url)
