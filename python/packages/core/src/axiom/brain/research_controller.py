@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, List, Optional, Set
 
 class ResearchAction(str, Enum):
     RUN_EXPERIMENT = "RUN_EXPERIMENT"

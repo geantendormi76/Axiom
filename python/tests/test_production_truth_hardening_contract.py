@@ -26,7 +26,6 @@ import run_targeted_audit  # noqa: E402  (生产主控脚本，需先配置 sys.
 
 from axiom.ast.models import EndpointIR
 from axiom.brain.hypothesis import SecurityInvariant
-from axiom.brain.loop_types import ResearchEventType
 from axiom.brain.research_loop import (
     ResearchLoopConfig,
     ResearchLoopContext,
@@ -237,7 +236,7 @@ class ProductionTruthHardeningTests(unittest.TestCase):
                 description="Test",
                 claimed_root_cause="Test",
             )
-            finding = FindingRecord.from_candidate(candidate=cand, run_id="RUN-TEST-G5", verdict=Verdict.NEEDS_VALIDATION)
+            FindingRecord.from_candidate(candidate=cand, run_id="RUN-TEST-G5", verdict=Verdict.NEEDS_VALIDATION)
 
             # 2. 之后才进入 FreshVerifier 复核
             verifier = FreshSandboxVerifier(verifier_id="test-fresh-verifier")
@@ -341,7 +340,6 @@ class D6ArchitectureNegativeTests(unittest.TestCase):
         extra_patches=None,
     ) -> int:
         """在突破情景下驱动生产主控管线，返回 run_pipeline 的退出码。"""
-        from argparse import Namespace
 
         args = run_targeted_audit.parse_args(
             [

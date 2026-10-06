@@ -4,10 +4,11 @@ Invar 信息增益实验规划器 (Information Gain Experiment Planner)
 职责：
 1. 硬约束前置：严格执行 RoE 门禁一票否决；
 2. 图谱对账：结合 ResearchGraph 记忆，已证伪假说收益清零，未覆盖主体赋予最高信息增益；
-3. 效用最大化：按综合效用净值输出确定性排序的研究实验序列。
+3. 效用最大化：按综合效用净值输出确定性排序的研究实验序列；
+4. 死循环熔断：针对信息增益归零 (已证实/已证伪) 的候选，严禁批准进入最终计划。
 """
 
-from typing import List, Dict, Optional, Set
+from typing import List, Optional
 from axiom.planner.contracts import (
     ExperimentCandidate,
     InformationGainScore,
@@ -32,7 +33,7 @@ class InformationGainPlanner:
         """
         # 1. 检查假说在图谱中的记忆状态
         h_state = self.graph.get_hypothesis_state(candidate.hypothesis_id)
-        
+
         # 铁律 1: 已被证伪或已被实锤的假说，信息增益直接归零 (杜绝死循环试探)
         if h_state in {HypothesisMemoryState.REFUTED, HypothesisMemoryState.VERIFIED}:
             return InformationGainScore(
@@ -97,11 +98,15 @@ class InformationGainPlanner:
                 except Exception:
                     is_allowed = False
 
-            # 仅对 RoE 合规的候选进行信息增益优化排队
             if not is_allowed:
                 continue
 
             score = self.evaluate_candidate(cand)
+
+            # 铁律 1 计划层闭环：期望信息增益归零 (已证实/已证伪) 的候选，严禁批准进入最终发包计划
+            if score.expected_information_gain <= 0.0:
+                continue
+
             approved_plans.append(PlannedExperiment(
                 candidate=cand,
                 score=score,

@@ -18,7 +18,7 @@ class LocalServerFixtureTests(unittest.TestCase):
             base_url = fixture.base_url
             self.assertTrue(base_url.startswith("http://127.0.0.1:"))
             self.assertGreater(fixture.port, 1024)
-            
+
             # 物理验证服务在线
             with urllib.request.urlopen(f"{base_url}/ok", timeout=2) as resp:
                 self.assertEqual(resp.status, 200)

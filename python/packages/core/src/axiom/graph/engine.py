@@ -7,7 +7,7 @@ Invar 权威研究状态图谱与假说记忆引擎 (Canonical ResearchGraph Eng
 3. 拓扑查询：为决策层 (Brain) 提供当前未覆盖的身份交汇点与高价值目标。
 """
 
-from typing import Dict, List, Optional, Set, Tuple, Any
+from typing import Dict, List, Optional, Set
 from urllib.parse import urlparse
 
 from axiom.graph.models import (
@@ -44,7 +44,7 @@ class ResearchGraph:
     def add_edge(self, edge: GraphEdge) -> None:
         if edge.source_id not in self._nodes or edge.target_id not in self._nodes:
             raise KeyError(f"Both source '{edge.source_id}' and target '{edge.target_id}' must exist in graph")
-        
+
         self._edges[edge.edge_key] = edge
         self._out_edges[edge.source_id].append(edge)
         self._in_edges[edge.target_id].append(edge)
@@ -72,7 +72,7 @@ class ResearchGraph:
         """投影端点及其与资产的归属关系"""
         if asset_id not in self._nodes:
             self.add_node(GraphNode(node_id=asset_id, node_type=NodeType.ASSET, label=asset_id))
-        
+
         if endpoint_id not in self._nodes:
             ep_node = GraphNode(
                 node_id=endpoint_id,
@@ -107,8 +107,14 @@ class ResearchGraph:
     ) -> str:
         """
         将物理 EvidenceRecord 投影为 Observation 节点并更新假说因果链
-        绝不重新制造事实，强制绑定源物理证据凭证
+        绝不重新制造事实，强制绑定源物理证据凭证与抗篡改哈希
         """
+        # 铁律守卫：物理证据唯真律与血统追溯断言
+        if not obs_ref.evidence_id or not obs_ref.evidence_id.strip():
+            raise ValueError("ObservationRef must contain a non-empty physical evidence_id")
+        if not obs_ref.content_hash or not obs_ref.content_hash.strip():
+            raise ValueError("ObservationRef must contain a non-empty content_hash")
+
         obs_node_id = f"obs:{obs_ref.evidence_id}"
         obs_node = GraphNode(
             node_id=obs_node_id,

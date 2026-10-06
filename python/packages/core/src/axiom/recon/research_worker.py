@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Optional, TextIO
+from typing import Optional, TextIO, Any
 
 from axiom.recon.research_adapter import ResearchTaskAdapter
 
@@ -23,7 +23,7 @@ def run_worker(
 ) -> int:
     in_stream = stdin or sys.stdin
     out_stream = stdout or sys.stdout
-    err_stream = stderr or sys.stderr
+    _err_stream = stderr or sys.stderr
 
     raw_input = in_stream.read().strip()
     if not raw_input:

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Axiom Stage 9 轨道 A: 本地确定性全链路 E2E 物理基准测试
-基于真实 LocalFixtureServer 物理端口，端到端打通:
-Tool Gateway (cURL) -> Skill -> ResearchGraph -> Planner -> Verifier -> Gate -> ReportProjector
+Axiom Phase 4 轨道 A: 本地确定性全链路 E2E 物理基准测试 (Track A MVP)
+基于真实 LocalFixtureServer 物理端口，端到端打通不可逆因果 12 步全真值链:
+Skill -> CapabilityGate -> Graph -> Planner -> Verifier -> Candidate -> IndependentVerifier -> PromotionGate -> BountyGate -> Projector
 """
 import tempfile
 import unittest
@@ -18,11 +18,14 @@ from axiom.findings.models import (
     Severity,
     TraceStep,
     Verdict,
-    VerificationSummary,
 )
 from axiom.gates.bounty_eligibility import (
     BountyEligibilityGate,
     BountyEligibilityStatus,
+)
+from axiom.gates.verification import (
+    IndependentVerifier,
+    PromotionGate,
 )
 from axiom.graph.engine import ResearchGraph
 from axiom.graph.models import HypothesisMemoryState, ObservationRef
@@ -49,7 +52,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 class BenchmarkTrackAE2ETests(unittest.TestCase):
     def test_01_complete_bounty_lifecycle_on_physical_fixture(self) -> None:
-        """【轨道 A 核心验收】在物理测试桩上无 Mock 跑通规划、发包、图谱、复验、门禁与报告全生命周期"""
+        """【轨道 A 核心验收】在物理测试桩上无 Mock 跑通 12 步因果全真值链"""
         with LocalFixtureServer() as fixture:
             scope = ResearchScope(
                 target_domain="127.0.0.1",
@@ -148,26 +151,42 @@ class BenchmarkTrackAE2ETests(unittest.TestCase):
             # -------------------------------------------------------------
             # 步骤 6: 技术确权与赏金资格两权分立门禁 (Gates Tier)
             # -------------------------------------------------------------
-            finding = FindingRecord(
+            # 6.1 初创态候选发现实体 (NEEDS_VALIDATION, severity=None)
+            finding_candidate = FindingRecord(
                 finding_id="FINDING-TRACK-A-BOLA",
-                verdict=Verdict.CONFIRMED,
+                verdict=Verdict.NEEDS_VALIDATION,
                 fingerprint="fp:authorization:local_orders:track_a_001",
                 title="BOLA: 本地服务受保护端点无凭证物理放行",
                 description="物理请求在未携带合法凭证状态下成功获取敏感回显",
-                root_cause="端点未对调用方执行鉴权与租户属主核验",
-                severity=Severity.HIGH,
+                root_cause=None,
+                severity=None,
                 poc_code=poc.reproducible_curl,
                 endpoint_refs=[endpoint.endpoint_id],
                 evidence_refs=["ev:benchmark:track-a:001"],
                 remediation=Remediation(summary="增加中间件鉴权", guidance="校验 Authorization 标头与属主"),
-                verification=VerificationSummary(
-                    independent_verified=True,
-                    verifier_id=verifier.verifier_id,
-                    verdict="VERIFIED",
-                ),
                 trace=[TraceStep(step_type="sink", file_path="server.py", line=10, scope="handle", description="放行点")],
+                unresolved_blocker="Pending independent verification",
             )
 
+            # 6.2 独立复核法官签署因果事实 (originator 与 verifier 身份严格分立)
+            independent_verifier = IndependentVerifier(verifier_id="track-a-independent-judge")
+            v_sign = independent_verifier.verify(
+                finding=finding_candidate,
+                originator_id="track-a-hunter-agent",
+            )
+            self.assertEqual(v_sign.verdict.value, "VERIFIED")
+
+            # 6.3 单一晋级边：全局唯一合法产生 Verdict.CONFIRMED 的跃迁入口
+            finding = PromotionGate.promote(
+                finding=finding_candidate,
+                verification_result=v_sign,
+                severity=Severity.HIGH,
+                root_cause="端点未对调用方执行鉴权与租户属主核验",
+            )
+            self.assertEqual(finding.verdict, Verdict.CONFIRMED)
+            self.assertEqual(finding.severity, Severity.HIGH)
+
+            # 6.4 赏金商业资格审查门禁 (两权分立)
             eligibility_result = BountyEligibilityGate.evaluate(
                 finding=finding,
                 scope=scope,
@@ -204,9 +223,10 @@ class BenchmarkTrackAE2ETests(unittest.TestCase):
             projector = ReportProjector(run=run, ledger=ledger, findings=[finding])
             with tempfile.TemporaryDirectory() as tmpdir:
                 deliverables = projector.project_all(tmpdir)
-                self.assertEqual(len(deliverables), 7)
+                self.assertEqual(len(deliverables), 8)
                 self.assertTrue(deliverables["bounty_submission_md"].exists())
                 self.assertTrue(deliverables["sarif_json"].exists())
+                self.assertTrue(deliverables["openvex_json"].exists())
                 bounty_md = deliverables["bounty_submission_md"].read_text(encoding="utf-8")
                 self.assertIn("Bug Bounty Vulnerability Submission", bounty_md)
                 self.assertIn(poc.reproducible_curl, bounty_md)

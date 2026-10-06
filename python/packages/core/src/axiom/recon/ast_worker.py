@@ -26,7 +26,7 @@ def run_ast_worker(
 ) -> int:
     in_stream = stdin or sys.stdin
     out_stream = stdout or sys.stdout
-    err_stream = stderr or sys.stderr
+    _err_stream = stderr or sys.stderr
     active_extractor = extractor or JSEndpointExtractor()
 
     raw_input = in_stream.read().strip()

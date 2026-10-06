@@ -10,7 +10,6 @@ Axiom 风险评估引擎与 AST Worker 契约测试
 
 import io
 import json
-import pytest
 from axiom.ast.models import EndpointIR
 from axiom.ast.task import ResearchTask
 from axiom.recon.risk_engine import RiskEngine

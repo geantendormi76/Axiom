@@ -5,11 +5,8 @@ Invar 权威实验规划与信息增益数据契约 (Canonical Experiment Planni
 将盲目试探升级为以状态熵减和信息增益期望驱动的科学研究规划。
 """
 
-from dataclasses import dataclass, field
-from enum import Enum
-from typing import Dict, Any, List, Optional
+from dataclasses import dataclass
 import hashlib
-import json
 
 from axiom.tools.contracts import HttpSendSpec
 

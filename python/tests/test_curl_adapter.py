@@ -27,7 +27,7 @@ class CurlToolAdapterTests(unittest.TestCase):
         with LocalFixtureServer() as fixture:
             spec = HttpSendSpec(method="GET", url=f"{fixture.base_url}/ok")
             req = ToolRequest(tool_type=ToolType.CURL, spec=spec)
-            
+
             res = CurlToolAdapter.execute(req)
             self.assertEqual(res.status, ToolExecutionStatus.SUCCESS)
             self.assertEqual(res.status_code, 200)
@@ -67,7 +67,7 @@ class CurlToolAdapterTests(unittest.TestCase):
             spec = HttpSendSpec(method="GET", url=f"{fixture.base_url}/slow?delay=2.0")
             policy = ToolExecutionPolicy(timeout_seconds=1)
             req = ToolRequest(tool_type=ToolType.CURL, spec=spec, policy=policy)
-            
+
             res = CurlToolAdapter.execute(req)
             self.assertEqual(res.status, ToolExecutionStatus.TIMEOUT)
             self.assertIsNone(res.status_code, "超时状态下状态码必须为 None，严禁伪造")

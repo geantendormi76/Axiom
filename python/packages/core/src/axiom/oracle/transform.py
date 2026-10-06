@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-from urllib.parse import urlparse, urlunparse, urlsplit, urlunsplit
+from urllib.parse import urlparse, urlunsplit
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
 
 # ==========================================================================
 class TransformationFamily(str, Enum):

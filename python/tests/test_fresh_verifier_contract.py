@@ -10,7 +10,6 @@ from axiom.verifier.fresh_verifier import (
     FreshSandboxVerifier,
     PoCSpecification,
     PoCType,
-    FreshVerificationResult,
 )
 from axiom.brain.hypothesis import SecurityInvariant
 from axiom.ast.models import EndpointIR
@@ -96,7 +95,7 @@ class FreshVerifierContractTests(unittest.TestCase):
                 scope=self.scope,
                 timeout_seconds=1
             )
-            
+
             result = short_verifier.verify_poc(
                 poc=poc_slow,
                 invariant=self.auth_invariant,

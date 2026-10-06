@@ -26,3 +26,23 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["packages/core/src"]
 testpaths = ["packages/core/tests", "tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle 基础错误
+    "W",   # pycodestyle 警告
+    "F",   # pyflakes (核心变量/导入/语法缺陷)
+    "B",   # flake8-bugbear (设计缺陷与潜在 Bug)
+]
+ignore = [
+    "E501",  # 宽松长行限制 (长正则、SOP 剧本与 URL 模板)
+    "B008",  # 允许 dataclass 默认值中使用工厂函数 field(default_factory=...)
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 单测文件在加载前需动态配置 sys.path，允许模块级导入位于 sys.path 语句之后
+"tests/*" = ["E402"]

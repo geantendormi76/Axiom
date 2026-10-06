@@ -359,7 +359,16 @@ impl ResearchExecutor for ProcessResearchExecutor {
         }
 
         let stderr_str = String::from_utf8_lossy(&output.stderr);
-        let rationale = if !stderr_str.trim().is_empty() {
+        // 结构化解析 Worker 错误回传
+        let rationale = if let Ok(err_val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            if let Some(err_msg) = err_val.get("error").and_then(|e| e.as_str()) {
+                format!("Worker reported error: {err_msg}")
+            } else if !stderr_str.trim().is_empty() {
+                format!("Process failed with stderr: {}", stderr_str.trim())
+            } else {
+                format!("Failed to parse child output: {trimmed}")
+            }
+        } else if !stderr_str.trim().is_empty() {
             format!("Process failed with stderr: {}", stderr_str.trim())
         } else if !trimmed.is_empty() {
             format!("Failed to parse child output: {trimmed}")
@@ -485,7 +494,16 @@ impl ResearchExecutor for ProcessResearchExecutor {
         }
 
         let stderr_str = String::from_utf8_lossy(&output.stderr);
-        let rationale = if !stderr_str.trim().is_empty() {
+        // 结构化解析 Batch Worker 错误回传
+        let rationale = if let Ok(err_val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            if let Some(err_msg) = err_val.get("error").and_then(|e| e.as_str()) {
+                format!("Worker reported error: {err_msg}")
+            } else if !stderr_str.trim().is_empty() {
+                format!("Batch process failed with stderr: {}", stderr_str.trim())
+            } else {
+                format!("Failed to parse batch output: {trimmed}")
+            }
+        } else if !stderr_str.trim().is_empty() {
             format!("Batch process failed with stderr: {}", stderr_str.trim())
         } else if !trimmed.is_empty() {
             format!("Failed to parse batch output: {trimmed}")

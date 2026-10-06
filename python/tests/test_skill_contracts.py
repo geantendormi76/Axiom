@@ -3,9 +3,6 @@ import unittest
 from pathlib import Path
 
 from axiom.skills import (
-    SkillDefinition,
-    SkillMetadata,
-    SkillParseError,
     SkillRegistry,
     SkillSurface,
 )
@@ -52,7 +49,7 @@ description: "Testing invalid naming"
         """【契约 3】load_from_directory 原生扫描发现目录中的 SKILL.md"""
         skills_root = REPO_ROOT / ".agents" / "skills"
         registry = SkillRegistry.load_from_directory(skills_root)
-        
+
         skill = registry.get("api-authorization-bola")
         self.assertIsNotNone(skill)
         self.assertEqual(skill.skill_id, "api-authorization-bola")

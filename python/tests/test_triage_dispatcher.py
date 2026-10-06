@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from axiom.triage.dispatcher import TriageDispatcher, TriageTask
+from axiom.triage.dispatcher import TriageDispatcher
 
 
 class TriageDispatcherTests(unittest.TestCase):

@@ -2,19 +2,18 @@
 """
 Axiom 权威战报投影生成器 (Authoritative Report Projector)
 严守投影原则：所有文字报告纯粹由 Core 事实对象投影衍生，拒绝人为主观篡改
-支持 OASIS SARIF 2.1.0 国际通用缺陷交换格式
+支持 OASIS SARIF 2.1.0 与 OpenSSF OpenVEX 0.2.0 国际通用标准缺陷交换格式
 """
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from axiom.ast.models import EndpointIR
 from axiom.findings.models import FindingRecord, FindingSchemaValidator, Severity, Verdict
 from axiom.reporting.models import (
     BountySubmissionPackage,
     CoverageLedger,
-    CoverageStatus,
     ResearchRun,
     RunStatus,
 )
@@ -50,7 +49,7 @@ class ReportProjector:
 
     def render_sarif_json(self) -> str:
         """
-        投影: OASIS SARIF 2.1.0 国际标准缺陷交换格式
+        投影 2: OASIS SARIF 2.1.0 国际标准缺陷交换格式
         规范地址: https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
         """
         severity_to_level = {
@@ -80,7 +79,6 @@ class ReportProjector:
                     },
                 }
 
-            # 提取主要物理位置 (优先取 Trace 汇聚点 Sink 或第一步 Entrypoint)
             primary_step = f.trace[-1] if f.trace else None
             locations = []
             if primary_step:
@@ -98,7 +96,6 @@ class ReportProjector:
                     },
                 })
 
-            # 组装完整代码调用流 (CodeFlows / Trace)
             thread_flow_locations = []
             for step_idx, step in enumerate(f.trace, 1):
                 thread_flow_locations.append({
@@ -155,8 +152,28 @@ class ReportProjector:
         }
         return json.dumps(sarif_doc, indent=2, ensure_ascii=False)
 
+    def render_openvex_json(self) -> str:
+        """
+        投影 3: OpenSSF OpenVEX 0.2.0 国际标准机器可读漏洞状态声明格式
+        规范地址: https://github.com/openvex/spec
+        """
+        from axiom.reporting.knowledge import KnowledgePromoter
+
+        confirmed = [f for f in self.findings if f.verdict == Verdict.CONFIRMED]
+        cards = []
+        for f in confirmed:
+            card = KnowledgePromoter.promote_finding(f)
+            cards.append(card)
+
+        vex_doc = KnowledgePromoter.export_openvex_document(
+            cards=cards,
+            author=f"Axiom Security Research Engine (Run: {self.run.run_id})",
+            doc_id=f"https://axiom.local/vex/{self.run.run_id}",
+        )
+        return json.dumps(vex_doc, indent=2, ensure_ascii=False)
+
     def render_report_md(self) -> str:
-        """投影 2: 决策层总览 REPORT.md"""
+        """投影 4: 决策层总览 REPORT.md"""
         metrics = self.ledger.compute_metrics()
         confirmed = [f for f in self.findings if f.verdict == Verdict.CONFIRMED]
         needs_val = [f for f in self.findings if f.verdict == Verdict.NEEDS_VALIDATION]
@@ -197,8 +214,8 @@ class ReportProjector:
             f"- **客观加权覆盖率**: **`{metrics['coverage_percentage']}%`**",
             "",
             "## 3. 漏洞发现总览 (Findings Summary)",
-            f"| 裁决状态 (Verdict) | 数量 | 严重度构成 |",
-            f"| :--- | :--- | :--- |",
+            "| 裁决状态 (Verdict) | 数量 | 严重度构成 |",
+            "| :--- | :--- | :--- |",
             f"| **实锤确认 (CONFIRMED)** | **{len(confirmed)}** | Critical: `{critical_count}`, High: `{high_count}`, Med: `{med_count}` |",
             f"| **存疑待验 (NEEDS_VALIDATION)** | **{len(needs_val)}** | *无严重度（依规范绝不虚标）* |",
             f"| **已排除/安全 (REJECTED)** | **{len(rejected)}** | N/A |",
@@ -224,12 +241,12 @@ class ReportProjector:
         return "\n".join(lines)
 
     def render_findings_detail_md(self) -> str:
-        """投影 3: 深度技术细节 FINDINGS-DETAIL.md"""
+        """投影 5: 深度技术细节 FINDINGS-DETAIL.md"""
         confirmed = [f for f in self.findings if f.verdict == Verdict.CONFIRMED]
         lines = [
             "# 🔬 Axiom 实锤漏洞深度技术细节报告 (Confirmed Findings Detail)",
             "",
-            f"> 本文档仅收录经过 **独立第三方复核 (Independent Verification)** 实锤证实的脆弱性事实。",
+            "> 本文档仅收录经过 **独立第三方复核 (Independent Verification)** 实锤证实的脆弱性事实。",
             "",
         ]
 
@@ -288,7 +305,7 @@ class ReportProjector:
         return "\n".join(lines)
 
     def render_needs_validation_md(self) -> str:
-        """投影 4: 存疑待攻坚清单 NEEDS-VALIDATION.md"""
+        """投影 6: 存疑待攻坚清单 NEEDS-VALIDATION.md"""
         needs_val = [f for f in self.findings if f.verdict == Verdict.NEEDS_VALIDATION]
         lines = [
             "# ⚠️ Axiom 存疑待攻坚任务清单 (Needs Validation)",
@@ -317,7 +334,7 @@ class ReportProjector:
         return "\n".join(lines)
 
     def render_coverage_summary_md(self) -> str:
-        """投影 5: 覆盖账本全景 coverage-summary.md"""
+        """投影 7: 覆盖账本全景 coverage-summary.md"""
         metrics = self.ledger.compute_metrics()
         lines = [
             "# 📊 Axiom 审计覆盖账本全景明细 (Coverage Ledger Summary)",
@@ -337,7 +354,7 @@ class ReportProjector:
 
     def render_bounty_submission_md(self) -> str:
         """
-        投影 7: 法定 Bug Bounty / SRC 平台直接提交报告 BOUNTY-SUBMISSION.md
+        投影 8: 法定 Bug Bounty / SRC 平台直接提交报告 BOUNTY-SUBMISSION.md
         对标 HackerOne / Bugcrowd 顶级赏金报告标准
         """
         confirmed = [f for f in self.findings if f.verdict == Verdict.CONFIRMED]
@@ -382,13 +399,14 @@ class ReportProjector:
 
     def project_all(self, output_dir: Path | str) -> Dict[str, Path]:
         """
-        一键原子化落盘全量 7 大正交交付产物（含 OASIS SARIF 2.1.0 标准缺陷报告）
+        一键原子化落盘全量 8 大正交交付产物（含 OASIS SARIF 2.1.0 与 OpenSSF OpenVEX 0.2.0 标准报告）
         """
         out = Path(output_dir)
         out.mkdir(parents=True, exist_ok=True)
         files = {
             "findings_json": out / "findings.json",
             "sarif_json": out / "sarif.json",
+            "openvex_json": out / "openvex.json",
             "report_md": out / "REPORT.md",
             "findings_detail_md": out / "FINDINGS-DETAIL.md",
             "needs_validation_md": out / "NEEDS-VALIDATION.md",
@@ -397,6 +415,7 @@ class ReportProjector:
         }
         files["findings_json"].write_text(self.render_findings_json(), encoding="utf-8")
         files["sarif_json"].write_text(self.render_sarif_json(), encoding="utf-8")
+        files["openvex_json"].write_text(self.render_openvex_json(), encoding="utf-8")
         files["report_md"].write_text(self.render_report_md(), encoding="utf-8")
         files["findings_detail_md"].write_text(self.render_findings_detail_md(), encoding="utf-8")
         files["needs_validation_md"].write_text(self.render_needs_validation_md(), encoding="utf-8")

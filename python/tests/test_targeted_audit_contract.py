@@ -55,6 +55,7 @@ class TargetedAuditContractTests(unittest.TestCase):
                 expected_deliverables = [
                     "findings.json",
                     "sarif.json",
+        "openvex.json",
                     "REPORT.md",
                     "FINDINGS-DETAIL.md",
                     "NEEDS-VALIDATION.md",

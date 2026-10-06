@@ -19,7 +19,7 @@ class InformationGainPlannerContractTests(unittest.TestCase):
         self.endpoint_id = "GET:/api/v1/orders/99901"
         self.target_url = "https://api.ikuai8.com/api/v1/orders/99901"
         self.graph.project_endpoint(self.endpoint_id, "GET", "/api/v1/orders/99901", "asset:api.ikuai8.com")
-        
+
         self.scope = ResearchScope(
             target_domain="ikuai8.com",
             allowed_methods=["GET", "POST"],

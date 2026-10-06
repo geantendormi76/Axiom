@@ -4,7 +4,6 @@ Axiom Stage 8-B: 权威战报投影器 (Report Projector) 契约测试
 验证全量 7 大正交交付物生成、OASIS SARIF 2.1.0 标准遵循与可复现 PoC 渲染
 """
 import json
-from pathlib import Path
 import tempfile
 import unittest
 
@@ -112,7 +111,7 @@ class ReportingProjectionsContractTests(unittest.TestCase):
         """【契约 1】一键原子化输出全量 7 大正交交付产物 (包含 sarif_json 与 BOUNTY-SUBMISSION.md)"""
         with tempfile.TemporaryDirectory() as tmpdir:
             out_files = self.projector.project_all(tmpdir)
-            self.assertEqual(len(out_files), 7)
+            self.assertEqual(len(out_files), 8)
             self.assertTrue(out_files["sarif_json"].exists())
             self.assertTrue(out_files["findings_json"].exists())
             self.assertTrue(out_files["report_md"].exists())

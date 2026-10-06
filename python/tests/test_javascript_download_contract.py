@@ -15,8 +15,6 @@ Axiom 前端 JavaScript 物理下载与存证引擎契约测试
 本文件通过 _FakeHttpTransport 测试桩隔离真实 curl 子进程，实现 100% 离线确定性。
 """
 
-import hashlib
-import json
 import threading
 from pathlib import Path
 from unittest import mock

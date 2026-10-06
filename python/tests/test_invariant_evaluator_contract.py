@@ -20,7 +20,7 @@ class InvariantEvaluatorContractTests(unittest.TestCase):
     def test_01_http_405_method_policy_denial_is_confirmed(self) -> None:
         """【契约 1】无凭据请求收到 HTTP 405 (Method Not Allowed) 时，判定安全底线未被击穿 (confirmed)"""
         endpoint = EndpointIR(method="POST", path="/users/${H}/reset-password")
-        
+
         evaluation = InvariantEvaluator.evaluate(
             invariant=self.auth_inv,
             endpoint=endpoint,

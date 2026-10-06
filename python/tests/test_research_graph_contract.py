@@ -72,7 +72,7 @@ class ResearchGraphContractTests(unittest.TestCase):
 
         # 断言假说状态变为 VERIFIED
         self.assertEqual(self.graph.get_hypothesis_state(self.hyp_id), HypothesisMemoryState.VERIFIED)
-        
+
         # 断言边关系正确关联
         edges = self.graph.get_edges_from(obs_id, EdgeType.VERIFIES)
         self.assertEqual(len(edges), 1)
@@ -143,7 +143,7 @@ class ResearchGraphContractTests(unittest.TestCase):
         self.graph.project_hypothesis("H-IDOR-ORDERS", endpoint.endpoint_id, "authorization")
 
         # 执行原生桥接投影
-        obs_id = self.graph.project_canonical_evidence(
+        _obs_id = self.graph.project_canonical_evidence(
             endpoint=endpoint,
             evidence=evidence,
             verifies_hypothesis="H-IDOR-ORDERS"

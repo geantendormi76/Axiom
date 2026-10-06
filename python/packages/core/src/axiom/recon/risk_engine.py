@@ -7,7 +7,6 @@ Axiom 核心认知层：多维 API 风险量化评分与威胁决策推演引擎
 
 from __future__ import annotations
 
-import re
 from typing import List, Set
 
 from axiom.ast.models import EndpointIR

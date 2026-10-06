@@ -5,7 +5,6 @@ Axiom Stage 10: 逐任务执行事实记录器与审计脱敏防线契约测试
 """
 from typing import Any
 import json
-import unittest
 
 from axiom.ast.models import EndpointIR
 from axiom.audit.trace import ExecutionTraceRecorder, sanitize
@@ -373,7 +372,6 @@ def test_coverage_status_is_separate_from_execution_decision(tmp_path):
 def test_sanitize_unpacks_all_enum_types_without_class_prefix():
     """【回归防线】断言 sanitize 能够无损解包所有 Enum 与 (str, Enum)，绝不泄漏类名前缀"""
     from enum import Enum, IntEnum
-    from axiom.audit.trace import sanitize
 
     class PlainEnum(Enum):
         ALPHA = "alpha_val"

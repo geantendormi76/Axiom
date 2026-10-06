@@ -13,7 +13,6 @@ from axiom.ast.models import EndpointIR
 from axiom.brain.identity import (
     AuthPrincipal,
     IdentityMatrix,
-    TenantIsolationViolationError,
 )
 from axiom.evidence.models import EvidenceRecord, HTTPRequestLog, HTTPResponseLog
 

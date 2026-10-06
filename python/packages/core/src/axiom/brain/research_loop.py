@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 import json
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlparse
 
 from axiom.brain.loop_types import (
@@ -36,7 +36,6 @@ from axiom.oracle.semantic import (
     SemanticEquivalenceEvaluator,
 )
 from axiom.oracle.transform import (
-    TransformationFamily,
     TransformationFamilyRegistry,
     TransformationVariant,
 )
@@ -135,6 +134,7 @@ def run_research_loop(
     probes_count = 0
     breakthrough = False
     evidence_chain: Optional[EvidenceChain] = None
+    executed_status_codes: List[int] = []
     parsed_url = urlparse(context.target_url)
     root_url = f"{parsed_url.scheme}://{parsed_url.netloc}/"
     public_root_preview = config.public_root_preview
@@ -183,9 +183,11 @@ def run_research_loop(
                 timeout=5,
             )
             probes_count += 1
+            executed_status_codes.append(resp_var.status_code)
             last_response_preview = resp_var.text
         except Exception as exc:
             probes_count += 1
+            executed_status_codes.append(0)
             _emit(ResearchEventType.PROBE_RESPONDED, {
                 "status_code": 0,
                 "error": str(exc),
@@ -282,10 +284,12 @@ def run_research_loop(
                         timeout=5,
                     )
                     probes_count += 1
+                    executed_status_codes.append(rep_resp.status_code)
                     if 200 <= rep_resp.status_code <= 299:
                         replay_successes += 1
                 except Exception:
-                    pass
+                    probes_count += 1
+                    executed_status_codes.append(0)
 
             is_stable = (replay_successes == total_replays)
             _emit(ResearchEventType.REPLAY_COMPLETED, {
@@ -417,9 +421,19 @@ def run_research_loop(
         follow_up_msg = config.follow_up_queue.pop(0)
         context.messages.append(follow_up_msg.to_research_message())
 
-    final_verdict = EvidenceVerdict.CANDIDATE if breakthrough else EvidenceVerdict.REJECTED
-    if llm_failed or (signal is not None and signal.is_aborted):
+    # 异常单射硬化：严禁将 429 限流与网络断流错误归纳为 REJECTED (防守成功)
+    if breakthrough:
+        final_verdict = EvidenceVerdict.CANDIDATE
+    elif signal is not None and signal.is_aborted:
         final_verdict = EvidenceVerdict.INCONCLUSIVE
+    elif llm_failed:
+        final_verdict = EvidenceVerdict.INCONCLUSIVE
+    elif executed_status_codes and any(sc == 429 for sc in executed_status_codes) and not any(200 <= sc <= 299 for sc in executed_status_codes):
+        final_verdict = EvidenceVerdict.RATE_LIMITED
+    elif executed_status_codes and all(sc == 0 for sc in executed_status_codes):
+        final_verdict = EvidenceVerdict.TRANSPORT_FAILED
+    else:
+        final_verdict = EvidenceVerdict.REJECTED
 
     _emit(ResearchEventType.LOOP_END, {
         "final_verdict": final_verdict.value,

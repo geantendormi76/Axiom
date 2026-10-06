@@ -6,12 +6,10 @@ Invar 确定性本地测试桩 (Deterministic Local Server Fixture)
 
 import json
 import time
-import socket
 import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
-from typing import Optional, Generator
-from contextlib import contextmanager
+from typing import Optional
 
 class LocalFixtureHandler(BaseHTTPRequestHandler):
     """

@@ -9,7 +9,6 @@ Axiom Tree-sitter AST 接口与参数契约提取器测试
 5. EndpointRegistry 聚合与合并特征。
 """
 
-import pytest
 from axiom.ast import EndpointIR, EndpointRegistry, JSEndpointExtractor
 
 

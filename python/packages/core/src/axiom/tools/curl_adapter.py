@@ -21,10 +21,10 @@ from axiom.tools.contracts import (
     ToolRequest,
     ToolResult,
     ToolExecutionStatus,
-    ToolType,
-    HttpSendSpec,
+    CapabilityEnforcementGate,
 )
 from axiom.brain.scope import ResearchScope, RoEEnforcementGate
+
 
 class CurlToolAdapter:
     """
@@ -73,7 +73,7 @@ class CurlToolAdapter:
             "-X", request.spec.method
         ]
         redacted_headers = request.get_redacted_headers()
-        for k, v in request.spec.headers.items():
+        for k in request.spec.headers:
             redacted_flags.extend(["-H", f"{k}: {redacted_headers[k]}"])
         if payload_path is not None:
             redacted_flags.extend(["--data-binary", "@<PAYLOAD_BYTES>"])
@@ -83,6 +83,16 @@ class CurlToolAdapter:
 
     @classmethod
     def execute(cls, request: ToolRequest, scope: Optional[ResearchScope] = None) -> ToolResult:
+        # 0. 技能工具能力准入门禁前置校验 (Capability Enforcement Gate)
+        if request.skill_context is not None:
+            allowed = getattr(request.skill_context, "allowed_tools", None)
+            name = getattr(request.skill_context, "name", None)
+            CapabilityEnforcementGate.assert_tool_allowed(
+                tool_type=request.tool_type,
+                allowed_tools=allowed,
+                skill_name=name,
+            )
+
         # 1. 物理网络触达前最后一毫秒执行 RoE 前置校验
         if scope is not None:
             RoEEnforcementGate.assert_allowed(
@@ -114,6 +124,10 @@ class CurlToolAdapter:
             with os.fdopen(p_fd, "wb") as pf:
                 pf.write(request.spec.payload_bytes)
 
+        t_start = time.perf_counter()
+        command_fp = request.compute_request_fingerprint()
+        redacted_command_str = ""
+
         try:
             # 4. 将物理标头安全写入临时配置文件 (-K)，完全不进入进程 argv
             with open(cfg_path, "w", encoding="utf-8") as cf:
@@ -131,9 +145,7 @@ class CurlToolAdapter:
             )
 
             redacted_command_str = " ".join(shlex.quote(c) for c in redacted_flags)
-            command_fp = request.compute_request_fingerprint()
 
-            t_start = time.perf_counter()
             proc = subprocess.run(
                 actual_cmd,
                 stdout=subprocess.PIPE,

@@ -5,7 +5,6 @@ Axiom 权威威胁模型一级契约 (Canonical Threat Model) (100% Invar 原装
 
 from __future__ import annotations
 
-import copy
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 

@@ -13,7 +13,6 @@ from axiom.findings.models import (
     Candidate,
     CandidateFingerprint,
     CanonicalFactors,
-    FindingRecord,
     Severity,
     TraceStep,
     Verdict,

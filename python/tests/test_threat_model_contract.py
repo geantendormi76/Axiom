@@ -1,10 +1,10 @@
+from dataclasses import FrozenInstanceError
 # -*- coding: utf-8 -*-
 """
 Invar Threat Model Contract Tests
 对标 Anthropic Reference Harness 与 Strix 黄金标准，验证威胁模型一级契约的不可变性、序列化与假说派生机制。
 """
 import unittest
-from axiom.ast.models import EndpointIR
 from axiom.brain import (
     AttackerProfile,
     Hypothesis,
@@ -54,7 +54,7 @@ class ThreatModelContractTests(unittest.TestCase):
 
     def test_attacker_profile_immutability(self):
         """【契约 2】攻击者画像为不可变实体，严禁在运行过程中被隐式篡改"""
-        with self.assertRaises(Exception):
+        with self.assertRaises(FrozenInstanceError):
             self.attacker.role = "tampered_role"  # type: ignore
 
     def test_threat_model_validation_catches_incomplete_definitions(self):

@@ -44,12 +44,12 @@ class ToolContractsTests(unittest.TestCase):
         )
         req = ToolRequest(tool_type=ToolType.CURL, spec=spec)
         redacted = req.get_redacted_headers()
-        
+
         # 断言明文绝不泄露
         self.assertEqual(redacted["Authorization"], "<REDACTED>")
         self.assertEqual(redacted["Cookie"], "<REDACTED>")
         self.assertEqual(redacted["Accept"], "application/json")
-        
+
         # 断言指纹稳定生成 (16位)
         fp1 = req.compute_request_fingerprint()
         fp2 = req.compute_request_fingerprint()

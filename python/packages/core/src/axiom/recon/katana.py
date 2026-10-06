@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, List, Optional, Set
+from typing import Any, Iterable, List, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 # 标准前端逻辑脚本扩展名集合

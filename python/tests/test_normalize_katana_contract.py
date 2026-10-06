@@ -10,7 +10,6 @@ Axiom Katana 资产归一化解构器契约测试
 
 import json
 from pathlib import Path
-import pytest
 from axiom.recon.katana import KatanaNormalizer, is_target_host
 
 
@@ -96,8 +95,6 @@ def test_normalize_stream_classification_and_deduplication() -> None:
 def test_cli_integration_roundtrip(tmp_path: Path) -> None:
     """【契约 4】CLI 物理文件往返解构测试"""
     input_file = tmp_path / "katana_sample.jsonl"
-    urls_out = tmp_path / "out_urls.jsonl"
-    js_out = tmp_path / "out_js.jsonl"
 
     lines = [
         {"endpoint": "https://admin.ikuai8.com/dashboard"},

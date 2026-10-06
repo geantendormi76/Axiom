@@ -4,7 +4,6 @@ Invar 技能注册与解析加载中枢 (Canonical Skill Registry & Parser)
 全面支持 Pi Agent Skills 规范: 自动扫描 SKILL.md 及 .agents/skills/ 目录。
 """
 
-import re
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Any
 from axiom.skills.contracts import SkillDefinition, SkillMetadata, SkillSurface
@@ -102,8 +101,8 @@ class SkillRegistry:
         surface_str = str(nested_metadata.get("surface") or meta_dict.get("surface") or "api").lower()
         try:
             surface_enum = SkillSurface(surface_str)
-        except ValueError:
-            raise SkillParseError(f"Invalid SkillSurface: '{surface_str}'")
+        except ValueError as err:
+            raise SkillParseError(f"Invalid SkillSurface: '{surface_str}'") from err
 
         attack_class = str(nested_metadata.get("attack_class") or meta_dict.get("attack_class") or "vulnerability")
 

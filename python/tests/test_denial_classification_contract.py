@@ -1,6 +1,6 @@
 import json
 import unittest
-from axiom.oracle import DenialCategory, DenialHypothesis, DenialLayer, DenialObservation, DeterministicDenialClassifier, EvidenceGrade, FrontendComponent
+from axiom.oracle import DenialCategory, DenialLayer, DenialObservation, DeterministicDenialClassifier, EvidenceGrade, FrontendComponent
 
 
 class DenialClassificationContractTests(unittest.TestCase):

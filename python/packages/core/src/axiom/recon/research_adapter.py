@@ -32,22 +32,25 @@ class ResearchTaskAdapter:
         task: Dict[str, Any],
         registry: Optional[EndpointRegistry] = None,
     ) -> EndpointIR:
-        method_in_task = str(task.get("method", "")).upper() if "method" in task else ""
-        path_in_task = str(task.get("path", "")) if "path" in task else ""
+        # 1. 严格 7 字段契约硬断言：严禁静默兜底！
+        task_id = str(task.get("task_id") or task.get("case_id") or "").strip()
+        if not task_id:
+            raise ValueError("Task validation failed: missing mandatory field 'task_id'")
 
-        canonical_route_id = (
-            f"{method_in_task}:{path_in_task}"
-            if method_in_task and path_in_task
-            else ""
-        )
+        method_in_task = str(task.get("method") or "").strip().upper()
+        if not method_in_task:
+            raise ValueError("Task validation failed: missing mandatory field 'method'")
 
-        task_id = str(task.get("task_id", ""))
+        path_in_task = str(task.get("path") or "").strip()
+        if not path_in_task:
+            raise ValueError("Task validation failed: missing mandatory field 'path'")
+
+        canonical_route_id = f"{method_in_task}:{path_in_task}"
         legacy_id_with_colon = task_id if ":" in task_id else ""
 
         endpoint_id = str(
             task.get("endpoint_id")
             or canonical_route_id
-            or task.get("case_id")
             or legacy_id_with_colon
             or ""
         )
@@ -62,12 +65,10 @@ class ResearchTaskAdapter:
                 f"Referenced endpoint '{endpoint_id}' does not exist in canonical EndpointRegistry"
             )
 
-        method = method_in_task or "GET"
-        path = path_in_task or "/"
         return EndpointIR(
-            method=method,
-            path=path,
-            endpoint_id=endpoint_id or f"{method}:{path}",
+            method=method_in_task,
+            path=path_in_task,
+            endpoint_id=endpoint_id or f"{method_in_task}:{path_in_task}",
             source_file=str(task.get("source_file") or ""),
             extracted_params=list(task.get("extracted_params") or []),
             tags=list(task.get("tags") or []),

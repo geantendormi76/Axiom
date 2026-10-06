@@ -82,7 +82,7 @@ class TriageDispatcher:
         m = str(raw_method or "").strip().upper()
         if m in VALID_HTTP_METHODS:
             return m
-        
+
         # 启发式纠偏：从调用签名中提取真实动词
         sig = str(call_sig or "").upper()
         for valid in ["DELETE", "POST", "PUT", "PATCH", "GET"]:
@@ -175,7 +175,7 @@ class TriageDispatcher:
         surface_id = str(record.get("surface_id", "")).strip()
         endpoint_id = f"{method}:{path}"
         params = [str(p).strip() for p in record.get("extracted_params", []) if str(p).strip()]
-        
+
         neural = record.get("neural", {})
         rule = record.get("rule", {})
         impact = float(neural.get("impact_score") or rule.get("native_risk_score") or 1.0)

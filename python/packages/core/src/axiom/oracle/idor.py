@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import difflib
 import json
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict
 
 from axiom.brain.hypothesis import IDOR_KEYWORDS
 from axiom.brain.hypothesis import InvariantEvaluation

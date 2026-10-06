@@ -28,7 +28,7 @@ class TypedOperatorsTests(unittest.TestCase):
         self.assertTrue(any("/;/" in u for u in urls), "必须包含 Tomcat 分号截断")
         self.assertTrue(any("//" in u for u in urls), "必须包含多斜杠")
         self.assertTrue(any(".json" in u for u in urls), "必须包含扩展名伪装")
-        
+
         # 每一个元素均为强类型的 HttpSendSpec
         for s in specs:
             self.assertIsInstance(s, HttpSendSpec)

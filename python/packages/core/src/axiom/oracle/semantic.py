@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, asdict
 import difflib
 import re
 
 from axiom.oracle.denial import DenialObservation
-from axiom.oracle.transform import TransformationVariant, TransformationFamily
+from axiom.oracle.transform import TransformationVariant
 
 # ==========================================================================
 class ThreeValuedLogic(str, Enum):

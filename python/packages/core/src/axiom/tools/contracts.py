@@ -1,15 +1,19 @@
 # -*- coding: utf-8 -*-
 """
 Invar 权威工具网关契约 (Canonical Tool Gateway Contracts)
-为外部成熟工具确立统一输入规范、凭据脱敏与隔离、物理原始物证与安全策略边界。
+为外部成熟工具确立统一输入规范、凭据脱敏与隔离、物理原始物证、安全策略边界与技能能力权限执行门禁。
 """
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, Optional, Tuple, Sequence
 import hashlib
 import json
-import re
+
+
+class ToolCapabilityViolationError(ValueError):
+    """当尝试在未声明或未授权的技能上下文下调用底层工具时抛出"""
+
 
 class ToolType(str, Enum):
     CURL = "CURL"
@@ -19,12 +23,56 @@ class ToolType(str, Enum):
     HTTPX = "HTTPX"
     PLAYWRIGHT = "PLAYWRIGHT"
 
+
+class CapabilityEnforcementGate:
+    """
+    Invar / Pi 技能工具能力权限执行门禁 (Capability Enforcement Gate)
+    严格符合 Pi Agent Skills Specification (allowed-tools 预授权清单)。
+    在物理发包执行前一毫秒，校验请求工具是否显式包含在当前激活技能的预授权名单中。
+    """
+
+    @staticmethod
+    def _normalize_tool_name(tool: Any) -> str:
+        if isinstance(tool, ToolType):
+            return tool.value.lower()
+        if hasattr(tool, "value"):
+            return str(tool.value).lower()
+        return str(tool).strip().lower()
+
+    @classmethod
+    def is_tool_allowed(cls, tool_type: Any, allowed_tools: Optional[Sequence[str]]) -> bool:
+        """断言工具是否获得当前技能授权（大小写归一化；空列表一票否决）"""
+        if not allowed_tools:
+            return False
+        target = cls._normalize_tool_name(tool_type)
+        allowed_set = {cls._normalize_tool_name(t) for t in allowed_tools if t}
+        return target in allowed_set
+
+    @classmethod
+    def assert_tool_allowed(
+        cls,
+        tool_type: Any,
+        allowed_tools: Optional[Sequence[str]],
+        skill_name: Optional[str] = None
+    ) -> None:
+        """强制断言工具调用合规性，越权时抛出结构化 ToolCapabilityViolationError"""
+        if not cls.is_tool_allowed(tool_type, allowed_tools):
+            tool_str = cls._normalize_tool_name(tool_type)
+            skill_repr = f"skill '{skill_name}'" if skill_name else "active skill"
+            allowed_repr = list(allowed_tools) if allowed_tools else []
+            raise ToolCapabilityViolationError(
+                f"Capability violation: Tool '{tool_str}' is not permitted by {skill_repr}. "
+                f"Allowed tools: {allowed_repr}"
+            )
+
+
 class ToolExecutionStatus(str, Enum):
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
     TIMEOUT = "TIMEOUT"
     PARSE_FAILURE = "PARSE_FAILURE"
     BLOCKED_BY_ROE = "BLOCKED_BY_ROE"
+
 
 @dataclass(frozen=True)
 class SecretHandle:
@@ -35,6 +83,7 @@ class SecretHandle:
     handle_id: str
     credential_ref: str
     redacted_preview: str = "<REDACTED>"
+
 
 class SecretResolver:
     """
@@ -55,6 +104,7 @@ class SecretResolver:
     def clear(cls) -> None:
         cls._store.clear()
 
+
 @dataclass(frozen=True)
 class HttpSendSpec:
     """
@@ -71,6 +121,7 @@ class HttpSendSpec:
         object.__setattr__(self, "method", self.method.upper().strip())
         object.__setattr__(self, "url", self.url.strip())
 
+
 @dataclass(frozen=True)
 class ToolExecutionPolicy:
     """
@@ -80,6 +131,7 @@ class ToolExecutionPolicy:
     verify_tls: bool = True
     max_response_bytes: int = 10 * 1024 * 1024  # 10 MB 硬限制
     allowed_schemes: Tuple[str, ...] = ("http", "https")
+
 
 @dataclass(frozen=True)
 class ToolRequest:
@@ -91,6 +143,7 @@ class ToolRequest:
     policy: ToolExecutionPolicy = field(default_factory=ToolExecutionPolicy)
     task_id: Optional[str] = None
     principal_id: Optional[str] = None
+    skill_context: Optional[Any] = None
 
     def get_redacted_headers(self) -> Dict[str, str]:
         sensitive_keys = {"authorization", "cookie", "token", "x-auth-token", "api-key", "secret"}
@@ -108,6 +161,7 @@ class ToolRequest:
         p_hash = hashlib.sha256(self.spec.payload_bytes or b"").hexdigest()[:16]
         raw = f"{self.tool_type.value}:{self.spec.method}:{self.spec.url}:{h_sorted}:{p_hash}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
 
 @dataclass(frozen=True)
 class ToolResult:

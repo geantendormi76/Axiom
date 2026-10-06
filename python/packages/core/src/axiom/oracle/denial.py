@@ -4,7 +4,6 @@ from typing import Any, Dict, List, Optional, Set
 from dataclasses import dataclass, field, asdict
 import json
 import hashlib
-import re
 
 # ==========================================================================
 class DenialLayer(str, Enum):
@@ -244,7 +243,7 @@ class DeterministicDenialClassifier:
                     category=DenialCategory.ACCESS_POLICY_DENIAL,
                     confidence=0.85,
                     evidence_grade=EvidenceGrade.GRADE_A,
-                    supporting_evidence_refs=[f"HTTP 403", f"WAF Server/Header: {headers.get('server', 'Header Token')}"],
+                    supporting_evidence_refs=["HTTP 403", f"WAF Server/Header: {headers.get('server', 'Header Token')}"],
                     rationale="请求被明确的前端防火墙安全策略阻断",
                 )
                 alt = DenialHypothesis(
@@ -302,7 +301,7 @@ class DeterministicDenialClassifier:
                         category=DenialCategory.HIDDEN_BY_AUTHZ,
                         confidence=0.85,
                         evidence_grade=EvidenceGrade.GRADE_B,
-                        supporting_evidence_refs=[f"HTTP 404"] + ([f"WWW-Authenticate: {headers.get('www-authenticate')}"] if "www-authenticate" in headers else []),
+                        supporting_evidence_refs=["HTTP 404"] + ([f"WWW-Authenticate: {headers.get('www-authenticate')}"] if "www-authenticate" in headers else []),
                         rationale="服务端返回 404 隐匿性鉴权防护响应 (Hidden by Authorization)，疑似以 404 伪装替代未授权拒绝",
                     ),
                     frontend_component=frontend,
@@ -334,7 +333,7 @@ class DeterministicDenialClassifier:
                         category=DenialCategory.RESOURCE_NOT_FOUND,
                         confidence=0.80,
                         evidence_grade=EvidenceGrade.GRADE_B,
-                        supporting_evidence_refs=[f"HTTP 404", f"URL: {url_text or 'N/A'}"],
+                        supporting_evidence_refs=["HTTP 404", f"URL: {url_text or 'N/A'}"],
                         rationale="服务端路由可达，但目标资源实体未决 (存在未实例化的 AST 模板变量或目标业务对象不存在)",
                     ),
                     frontend_component=frontend,
@@ -349,7 +348,7 @@ class DeterministicDenialClassifier:
                     category=DenialCategory.ROUTE_NOT_FOUND,
                     confidence=0.90,
                     evidence_grade=EvidenceGrade.GRADE_B,
-                    supporting_evidence_refs=[f"HTTP 404"],
+                    supporting_evidence_refs=["HTTP 404"],
                     rationale="服务端网关或路由层未注册该路径 [route_not_found]，目标 API 尚未在该节点暴露",
                 ),
                 frontend_component=frontend,
@@ -366,7 +365,7 @@ class DeterministicDenialClassifier:
                     confidence=0.80,
                     evidence_grade=EvidenceGrade.GRADE_B,
                     supporting_evidence_refs=[
-                        f"HTTP 200",
+                        "HTTP 200",
                         f"JSON code={soft.business_code}",
                         f"message={soft.business_message!r}",
                     ],

@@ -18,6 +18,7 @@ from axiom.tools.contracts import (
     ToolExecutionPolicy,
     ToolRequest,
     ToolType,
+    CapabilityEnforcementGate,
 )
 from axiom.tools.curl_adapter import CurlToolAdapter
 
@@ -42,9 +43,15 @@ class HttpTransport:
     """
     JSON_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
-    def __init__(self, scope: Optional[ResearchScope] = None, default_timeout: int = 10):
+    def __init__(
+        self,
+        scope: Optional[ResearchScope] = None,
+        default_timeout: int = 10,
+        skill_context: Optional[Any] = None,
+    ):
         self.scope = scope
         self.default_timeout = default_timeout
+        self.skill_context = skill_context
 
     def request(
         self,
@@ -56,11 +63,22 @@ class HttpTransport:
     ) -> TransportResponse:
         """
         统一发包入口：
+        - 技能能力前置门禁断言 (Capability Check)；
         - 动词归一化；
         - POST/PUT/PATCH: 自动将 dict 载荷序列化为 JSON 二进制字节；
         - GET/DELETE 等: 自动将 dict 载荷转换为 URL Query 查询字符串；
         - 强制调用底层 CurlToolAdapter。
         """
+        # 0. 若绑定了技能上下文，优先执行能力准入门禁校验
+        if self.skill_context is not None:
+            allowed = getattr(self.skill_context, "allowed_tools", None)
+            name = getattr(self.skill_context, "name", None)
+            CapabilityEnforcementGate.assert_tool_allowed(
+                tool_type=ToolType.CURL,
+                allowed_tools=allowed,
+                skill_name=name,
+            )
+
         normalized_method = method.upper().strip()
         eff_headers = dict(headers or {})
         eff_url = url.strip()
@@ -80,7 +98,6 @@ class HttpTransport:
                 if isinstance(payload, dict):
                     parsed = urlparse(eff_url)
                     existing_qs = parse_qs(parsed.query)
-                    # 将新字典参数合并追加
                     for k, v in payload.items():
                         existing_qs[str(k)] = [str(v)]
                     new_query = urlencode(existing_qs, doseq=True)
@@ -102,7 +119,12 @@ class HttpTransport:
 
         eff_timeout = timeout if timeout is not None else self.default_timeout
         policy = ToolExecutionPolicy(timeout_seconds=eff_timeout, verify_tls=True)
-        tool_req = ToolRequest(tool_type=ToolType.CURL, spec=spec, policy=policy)
+        tool_req = ToolRequest(
+            tool_type=ToolType.CURL,
+            spec=spec,
+            policy=policy,
+            skill_context=self.skill_context,
+        )
 
         result = CurlToolAdapter.execute(tool_req, scope=self.scope)
 

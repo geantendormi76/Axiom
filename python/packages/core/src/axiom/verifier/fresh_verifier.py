@@ -26,7 +26,6 @@ from axiom.tools.curl_adapter import CurlToolAdapter
 from axiom.oracle.invariant import InvariantEvaluator, InvariantEvaluation
 from axiom.brain.hypothesis import SecurityInvariant
 from axiom.ast.models import EndpointIR
-from axiom.evidence.models import AuthPrincipal
 from axiom.brain.scope import ResearchScope
 
 
