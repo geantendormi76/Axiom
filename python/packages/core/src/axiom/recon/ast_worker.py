@@ -83,3 +83,7 @@ def run_ast_worker(
     # 输出标准 JSON 数组
     out_stream.write(json.dumps(tasks, ensure_ascii=False) + "\n")
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_ast_worker())

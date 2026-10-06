@@ -15,7 +15,7 @@ from axiom.planner.contracts import (
 )
 from axiom.graph import ResearchGraph
 from axiom.graph import HypothesisMemoryState
-from axiom.brain import RoEEnforcementGate, ResearchScope
+from axiom.brain.scope import RoEEnforcementGate, ResearchScope
 
 class InformationGainPlanner:
     """

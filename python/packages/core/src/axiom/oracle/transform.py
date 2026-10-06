@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from urllib.parse import urlparse, urlunparse, urlsplit, urlunsplit
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set
 from dataclasses import dataclass, field

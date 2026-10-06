@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""
+Axiom Stage 10: run_targeted_audit 生产主控集成断点自愈与执行追踪契约测试
+使用真实 LocalFixtureServer 本地套接字，断言整套脚本端到端执行、复验、确权、自愈断点与 7 大交付物落盘
+"""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = REPO_ROOT / "python" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from fixtures.local_server_fixture import LocalFixtureServer
+import run_targeted_audit
+
+
+class TargetedAuditContractTests(unittest.TestCase):
+    def test_01_canary_pipeline_end_to_end_on_fixture(self) -> None:
+        """【金丝雀主控闭环】运行 run_targeted_audit 调度任务，完整走通至断点、追踪与报告落盘"""
+        with LocalFixtureServer() as fixture:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                tasks_file = tmp_path / "canary_task.json"
+                out_dir = tmp_path / "artifacts"
+
+                canary_task = {
+                    "task_id": "CANARY-TASK-001",
+                    "coverage_id": "cov-canary-auth",
+                    "attack_class": "authorization",
+                    "method": "GET",
+                    "path": "/ok",
+                    "endpoint_id": "GET:/ok",
+                    "tags": ["sensitive-route"],
+                    "source_file": "server.py",
+                    "line": 12,
+                }
+                tasks_file.write_text(json.dumps([canary_task]), encoding="utf-8")
+
+                args = run_targeted_audit.parse_args([
+                    "--tasks", str(tasks_file),
+                    "--base-url", fixture.base_url,
+                    "--output-dir", str(out_dir),
+                    "--max-tasks", "1",
+                    "--timeout", "2",
+                ])
+
+                exit_code = run_targeted_audit.run_pipeline(args)
+                self.assertEqual(exit_code, 0)
+
+                # 1. 断言 7 大交付物 100% 成功落盘
+                expected_deliverables = [
+                    "findings.json",
+                    "sarif.json",
+                    "REPORT.md",
+                    "FINDINGS-DETAIL.md",
+                    "NEEDS-VALIDATION.md",
+                    "coverage-summary.md",
+                    "BOUNTY-SUBMISSION.md",
+                ]
+                for fname in expected_deliverables:
+                    p = out_dir / fname
+                    self.assertTrue(p.exists(), f"交付物缺失: {fname}")
+                    self.assertGreater(p.stat().st_size, 0, f"交付物为空: {fname}")
+
+                # 2. 断言 S10 核心硬化产物已原子落盘 (audit_checkpoint.json 与 execution.jsonl)
+                checkpoint_path = out_dir / "audit_checkpoint.json"
+                self.assertTrue(checkpoint_path.exists(), "断点文件缺失: audit_checkpoint.json")
+                ckpt_data = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+                self.assertEqual(ckpt_data["schema_version"], "1.0.0")
+                self.assertEqual(ckpt_data["completed_task_keys"], ["CANARY-TASK-001"])
+                self.assertTrue(ckpt_data["plan_digest"])
+
+                trace_path = out_dir / "execution.jsonl"
+                self.assertTrue(trace_path.exists(), "微观追踪流缺失: execution.jsonl")
+                trace_lines = trace_path.read_text(encoding="utf-8").strip().splitlines()
+                self.assertEqual(len(trace_lines), 1)
+                trace_record = json.loads(trace_lines[0])
+                self.assertEqual(trace_record["task"]["task_id"], "CANARY-TASK-001")
+                self.assertEqual(trace_record["execution"]["runner_status"], "completed")
+
+
+if __name__ == "__main__":
+    unittest.main()

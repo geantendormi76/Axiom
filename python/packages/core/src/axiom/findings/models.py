@@ -178,40 +178,37 @@ class Candidate:
 
     def to_finding_record(
         self,
-        run_id: str,
-        verdict: "Verdict",
-        severity: Optional["Severity"] = None,
-        root_cause: Optional[str] = None,
-        intended_behavior: Optional[str] = None,
-        execution: Optional[ExecutionRecord] = None,
-        remediation: Optional[Remediation] = None,
-        rejection_reason: Optional[str] = None,
-        unresolved_blocker: Optional[str] = None,
-        evidence_refs: Optional[List[str]] = None,
+        run_id: str = "RUN-UNKNOWN",
+        verdict: Optional[Verdict] = None,
+        severity: Optional[Severity] = None,
         poc_code: Optional[str] = None,
-        verification_summary: Optional[VerificationSummary] = None,
+        verification_summary: Optional[Any] = None,
+        evidence_refs: Optional[List[str]] = None,
     ) -> "FindingRecord":
-        verification = (
-            verification_summary
-            if verification_summary is not None
-            else VerificationSummary(independent_verified=False)
-        )
-
+        v_summary = VerificationSummary(independent_verified=False)
+        if verification_summary is not None:
+            if isinstance(verification_summary, VerificationSummary):
+                v_summary = verification_summary
+            else:
+                v_verdict = getattr(verification_summary, "verdict", None)
+                v_verdict_str = v_verdict.value if hasattr(v_verdict, "value") else str(v_verdict) if v_verdict else None
+                v_summary = VerificationSummary(
+                    independent_verified=True,
+                    verifier_id=getattr(verification_summary, "verifier_id", "verifier-prime"),
+                    verified_at=getattr(verification_summary, "verified_at", datetime.now(timezone.utc).isoformat()),
+                    verdict=v_verdict_str,
+                    rationale=getattr(verification_summary, "rationale", ""),
+                )
+        eff_verdict = Verdict.CONFIRMED if verdict is None else verdict
         finding = FindingRecord.from_candidate(
             candidate=self,
             run_id=run_id,
-            verdict=verdict,
+            verdict=eff_verdict,
             severity=severity,
-            root_cause=root_cause,
-            intended_behavior=intended_behavior,
-            execution=execution,
-            remediation=remediation,
-            rejection_reason=rejection_reason,
-            unresolved_blocker=unresolved_blocker,
-            evidence_refs=evidence_refs,
             poc_code=poc_code,
+            evidence_refs=evidence_refs,
         )
-        finding.verification = verification
+        finding.verification = v_summary
         return finding
 
 
@@ -432,8 +429,8 @@ class FindingRecord:
     def from_candidate(
         cls,
         candidate: Candidate,
-        run_id: str,
-        verdict: Verdict,
+        run_id: str = "RUN-UNKNOWN",
+        verdict: Verdict = Verdict.NEEDS_VALIDATION,
         severity: Optional[Severity] = None,
         root_cause: Optional[str] = None,
         intended_behavior: Optional[str] = None,

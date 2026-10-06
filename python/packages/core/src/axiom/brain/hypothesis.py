@@ -24,11 +24,20 @@ class EvidenceSufficiency(str, Enum):
     PARTIAL = "PARTIAL"            # 局部证据：仅触达动词策略(405)或边缘层，未达深度认证层
     INSUFFICIENT = "INSUFFICIENT"  # 证据不足：404资源不存在、AST模板${...}未展开、异常断流
 
+
 @dataclass(frozen=True)
 class ResearchDecision:
     status: str
     rationale: str
     sufficiency: EvidenceSufficiency = EvidenceSufficiency.SUFFICIENT
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "status": self.status,
+            "rationale": self.rationale,
+            "sufficiency": self.sufficiency.value,
+        }
+
 
 @dataclass(frozen=True)
 class SecurityInvariant:
@@ -50,6 +59,7 @@ class InvariantEvaluation:
 @dataclass(frozen=True)
 class Hypothesis:
     hypothesis_id: str
+    statement: str = ""
     statement: str
     rationale: str = ""
     status: str = "PROPOSED"
@@ -59,12 +69,36 @@ class Hypothesis:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class ProbeAttempt:
+    """
+    微观发包探针尝试事实 (Probe Attempt Record)
+    记录单次发包变异与物理响应事实，尝试序号强制自增
+    """
+    attempt_number: int
+    payload: Dict[str, Any]
+    status_code: int
+    response_preview: str
+    interpretation: str = ""
+    mutation_reason: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
 @dataclass
 class ResearchCase:
+    """
+    针对单端点的科学研究用例 (Authoritative Research Case)
+    严格锁定尝试计数物理不变量: attempts_count == len(attempts)
+    """
     case_id: str
     endpoint: EndpointIR
     invariants: List[SecurityInvariant] = field(default_factory=list)
     hypotheses: List[Hypothesis] = field(default_factory=list)
+    attempts: List[ProbeAttempt] = field(default_factory=list)
+    decision: Optional[ResearchDecision] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
     def add_invariant(self, invariant: SecurityInvariant) -> None:
         self.invariants.append(invariant)
@@ -72,12 +106,53 @@ class ResearchCase:
     def add_hypothesis(self, hypothesis: Hypothesis) -> None:
         self.hypotheses.append(hypothesis)
 
+    def record_attempt(
+        self,
+        payload: Dict[str, Any],
+        status_code: int,
+        response_preview: str,
+        interpretation: str = "",
+        mutation_reason: str = "",
+    ) -> ProbeAttempt:
+        attempt = ProbeAttempt(
+            attempt_number=len(self.attempts) + 1,
+            payload=payload,
+            status_code=status_code,
+            response_preview=response_preview,
+            interpretation=interpretation,
+            mutation_reason=mutation_reason,
+        )
+        self.add_attempt(attempt)
+        return attempt
+
+    def add_attempt(self, attempt: ProbeAttempt) -> None:
+        """
+        保证尝试序号严格单调递增，杜绝计数器漂移与断号
+        """
+        expected_number = len(self.attempts) + 1
+        if attempt.attempt_number != expected_number:
+            attempt = ProbeAttempt(
+                attempt_number=expected_number,
+                payload=attempt.payload,
+                status_code=attempt.status_code,
+                response_preview=attempt.response_preview,
+                interpretation=attempt.interpretation,
+                mutation_reason=attempt.mutation_reason,
+            )
+        self.attempts.append(attempt)
+
+    def set_decision(self, decision: ResearchDecision) -> None:
+        self.decision = decision
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "case_id": self.case_id,
             "endpoint": self.endpoint.to_dict(),
             "invariants": [inv.to_dict() for inv in self.invariants],
             "hypotheses": [h.to_dict() for h in self.hypotheses],
+            "attempts": [a.to_dict() for a in self.attempts],
+            "decision": self.decision.to_dict() if self.decision else None,
+            "metadata": self.metadata,
         }
 
 
@@ -227,3 +302,10 @@ class HypothesisEngine:
 
         case.hypotheses = resolved
         return resolved
+
+
+@dataclass(frozen=True)
+class ResearchExecutionResult:
+    evidence: Any
+    research_case: ResearchCase
+    evidence_history: List[Any] = field(default_factory=list)

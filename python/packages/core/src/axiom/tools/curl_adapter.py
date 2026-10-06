@@ -24,7 +24,7 @@ from axiom.tools.contracts import (
     ToolType,
     HttpSendSpec,
 )
-from axiom.brain import ResearchScope, RoEEnforcementGate
+from axiom.brain.scope import ResearchScope, RoEEnforcementGate
 
 class CurlToolAdapter:
     """

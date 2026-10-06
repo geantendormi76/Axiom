@@ -209,9 +209,8 @@ Axiom 当前已经拥有 clean-room 架构骨架，并已经迁移/建立：
 | S7 | Research Loop Integration | Recon→Triage→Brain→Planner→Execute 闭环 | 研究能力闭环 |
 | S8 | Reporting & Submission Package | Findings/SARIF/OpenVEX/报告包 | 交付能力闭环 |
 | S9 | Authorized Live Canary | 真实授权目标上的最小可证明运行 | 真实能力验收 |
-| S10 | Desktop / Operator Surface | UI 只做 canonical projection | 产品层 |
-| S11 | Hardening / Benchmark / Recovery | 故障、恢复、并发、审计、回归 | 生产硬化 |
-| S12 | Butian Operational Release | 面向补天的人工批准式交付链 | 最终运营态 |
+| S10 | Hardening / Benchmark / Recovery | 故障、恢复、并发、审计、回归 | 生产硬化 |
+| S111 | Butian Operational Release | 面向补天的人工批准式交付链 | 最终运营态 |
 
 **核心原则：S4–S9 是发动机，S10 不是发动机。**
 
@@ -741,39 +740,6 @@ BountySubmissionPackage
 
 ---
 
-# 14. S10 — Desktop / Operator Surface
-
-UI 最后做。
-
-UI 只负责：
-
-```text
-Load canonical artifacts
-↓
-Render canonical state
-↓
-Human inspect
-↓
-Human approve / reject
-↓
-Display audit trail
-```
-
-UI 绝不负责：
-
-- 自己判断漏洞真假；
-- 自己重新执行 HTTP；
-- 自己维护第二份 Evidence；
-- 自己改 Finding 状态绕过 gate；
-- 自己生成不同于 canonical report 的 verdict。
-
-### UI Contract
-
-核心验收：
-
-> UI 展示的 verdict、severity、evidence、verification、eligibility 必须与 canonical execution / finding / submission package 一致。
-
----
 
 # 15. S11 — Hardening / Benchmark / Recovery
 
@@ -1021,11 +987,9 @@ S8 Reporting / Submission Package
   ↓
 S9 Authorized Live Canary
   ↓
-S10 Desktop / Operator UI
+S10 Hardening / Benchmark / Recovery
   ↓
-S11 Hardening / Benchmark / Recovery
-  ↓
-S12 Butian Operational Release
+S11 Butian Operational Release
 ```
 
 ### 明确禁止跳跃
