@@ -6,8 +6,10 @@ Axiom 法定授权测试范围与交战规则 (Rules of Engagement, RoE) 门禁
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
-from typing import List, Optional
+from pathlib import Path
+from typing import List, Optional, Union
 from urllib.parse import urlparse
 
 
@@ -47,6 +49,98 @@ class CanaryAuthorizationRecord:
         tgt = target.lower().rstrip(".")
         auth_tgt = self.target_domain.lower().rstrip(".")
         return (tgt == auth_tgt) or tgt.endswith("." + auth_tgt)
+
+
+# 默认真实授权凭证路径：configs/local/authorized_canary.json
+# configs/local 为 gitignore 保护目录（不入库真实凭据）；configs/examples/*.example.json
+# 为声明式模板（EXAMPLE），本 loader 默认不会读取 examples，避免把 example 当成 REAL。
+def _find_repo_root(start: Path) -> Path:
+    for parent in start.parents:
+        if (parent / "configs").is_dir() and (parent / "python").is_dir():
+            return parent
+    return start.parent
+
+_REPO_ROOT = _find_repo_root(Path(__file__).resolve())
+DEFAULT_AUTHORIZATION_PATH: Path = _REPO_ROOT / "configs" / "local" / "authorized_canary.json"
+
+# 法定授权必填字段（按 CanaryAuthorizationRecord 构造顺序）
+_AUTH_REQUIRED_FIELDS: tuple[str, ...] = (
+    "authorization_id",
+    "target_domain",
+    "authorized_by",
+    "authorized_at",
+    "valid_until",
+)
+
+
+def load_authorization_record(
+    path: Optional[Union[Path, str]] = None,
+) -> Optional[CanaryAuthorizationRecord]:
+    """
+    从本地 JSON 文件加载法定授权凭证为 CanaryAuthorizationRecord。
+
+    - 仅接受本地 Path/字符串路径，不接受远程 URL；不产生任何网络行为。
+    - path 为 None 时回退到默认真实路径 DEFAULT_AUTHORIZATION_PATH
+      (configs/local/authorized_canary.json)；该默认文件缺失时返回 None，
+      由 RoEEnforcementGate 在物理发包前保持 Fail-Closed，绝不生成默认授权。
+    - path 显式给定时：文件缺失直接抛出 FileNotFoundError（明确报错、Fail-Closed）。
+    - JSON 顶层必须为 object（dict）；必填字段缺失、类型非非空 str、或 JSON 非法时
+      立即抛出 ValueError；不吞异常、不转默认、不伪造/example 记录继续执行。
+    - engagement_type / allow_destructive / notes 缺失时保持 CanaryAuthorizationRecord
+      默认值 (READ_ONLY_CANARY / False / "")。
+
+    复用边界：与 CanaryAuthorizationRecord 同处 axiom.brain.scope，
+    供 run_targeted_audit CLI 与 ResearchScope/RoEEnforcementGate 执行链统一消费。
+    """
+    if path is None:
+        target = DEFAULT_AUTHORIZATION_PATH
+        if not target.is_file():
+            # 默认真实授权路径缺失 -> 返回 None，由 RoE 保持 Fail-Closed（不伪造授权）
+            return None
+    else:
+        target = Path(path)
+        if not target.is_file():
+            raise FileNotFoundError(f"Authorization record not found (fail-closed): {target}")
+
+    try:
+        raw_text = target.read_text(encoding="utf-8")
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Authorization record JSON at '{target}' is not valid JSON: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise ValueError(
+            f"Authorization record JSON at '{target}' must be a top-level object, "
+            f"got {type(data).__name__}"
+        )
+
+    missing = [key for key in _AUTH_REQUIRED_FIELDS if key not in data]
+    if missing:
+        raise ValueError(
+            f"Authorization record JSON at '{target}' missing required field(s): "
+            f"{', '.join(missing)}"
+        )
+
+    wrong_type = [
+        key for key in _AUTH_REQUIRED_FIELDS
+        if not isinstance(data[key], str) or not data[key].strip()
+    ]
+    if wrong_type:
+        raise ValueError(
+            f"Authorization record JSON at '{target}' required field(s) must be non-empty strings: "
+            f"{', '.join(wrong_type)}"
+        )
+
+    return CanaryAuthorizationRecord(
+        authorization_id=data["authorization_id"],
+        target_domain=data["target_domain"],
+        authorized_by=data["authorized_by"],
+        authorized_at=data["authorized_at"],
+        valid_until=data["valid_until"],
+        engagement_type=data.get("engagement_type", "READ_ONLY_CANARY"),
+        allow_destructive=data.get("allow_destructive", False),
+        notes=data.get("notes", ""),
+    )
 
 
 @dataclass

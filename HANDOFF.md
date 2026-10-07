@@ -1,10 +1,15 @@
+\
 # AI Development Handoff Specification
 
-> **Document purpose**
-> This file is the canonical engineering state snapshot for Axiom.
-> It enables any newly assigned AI system to fully reconstruct the project's factual state,
-> invariants, contracts, and next action without guesswork, redesign, or drift.
-> State model markers: `[FACT] / [DECISION] / [DERIVED] / [ASSUMPTION] / [UNKNOWN] / [TODO]`.
+> **Document Type:** Cross-session AI Engineering State Snapshot / Recovery Contract
+>
+> **Project:** Axiom
+>
+> **Purpose:** This document is the authoritative handoff snapshot for recovering the current Axiom engineering state after context loss. It is not a meeting summary and not a README.
+>
+> **Generated:** 2026-10-07 (Asia/Tokyo date; exact generation time not asserted)
+>
+> **Important authority rule:** Direct production source and test evidence outrank design prose; frozen ADR/architecture decisions outrank roadmap prose; roadmap/HANDOFF text must never override newer executable evidence.
 
 ---
 
@@ -12,409 +17,2236 @@
 
 | Item | Value | Level | Evidence / Notes |
 |---|---|---|---|
-| Project Name | Axiom | `[FACT]` | Repository root identifier |
-| Project Identity | Security Research Capability Platform for Pi Agent | `[DECISION]` | AD-01 (D1) FROZEN |
-| Architecture Status | D1–D7 Canonical Decisions Register FROZEN | `[DECISION]` | `docs/ai/AXIOM-ARCHITECTURE-DECISIONS.md` |
-| Roadmap Status | Phases 0–7 Execution Core Complete (All Exit Gates Certified) | `[FACT]` | Verified via automated test suites |
-| Current State | **MVP_PREFLIGHT_CERTIFIED / READY_FOR_AUTHORIZED_CANARY** | `[FACT]` | Full monorepo final acceptance sweep certified green |
-| Last Known Good Baseline | Python: 254 passed (16.39s); Rust: 14 passed (0.08s); Node: 1 passed (0.59ms); Ruff: 0 errors | `[FACT]` | 100% offline regression green |
-| Primary Product Shape | Pure Headless CLI & Process-Oriented Framework | `[DECISION]` | Zero GUI / Web noise (ADR-004) |
-| Snapshot Timestamp | 2026-10-06T22:44:58+08:00 | `[FACT]` | Clean-room certified state snapshot (D6 live-canary authorization hardening cycle) |
+| Project | Axiom | [FACT] | Current project identity |
+| System role | Security research capability platform for Pi Agent | [DECISION] | Current project architecture |
+| Product shape | Headless, process-oriented; no GUI/Tauri/React mainline | [DECISION] | Architecture constitution |
+| Snapshot date | 2026-10-07 | [FACT] | Current session date |
+| Current branch | `main` | [FACT] | User-returned Git audit |
+| Current HEAD | `01a4d361b6c390936a17d14c14085c946b7da544` | [FACT] | User-returned Git audit |
+| `origin/main` | `488ac16e4960807de62773187a30030dd4f49986` | [FACT] | User-returned Git audit |
+| Branch divergence | HEAD is 1 commit ahead of `origin/main` | [FACT] | User-returned Git audit; 488ac16 is direct parent |
+| Worktree | DIRTY | [FACT] | User-returned `git status --short` audit |
+| Current D6 state | GREEN for the focused D6/RoE contract set | [FACT] | `13 passed` D6 + `17 passed` combined D6/RoE |
+| Current main blocker | None inside the just-closed destructive self-grant contract; broader live-canary release still has open verification/provenance work | [DERIVED] | See Open Issues |
+| Current objective | Preserve and certify the D6 fail-closed authorization boundary, then return to planned aimy research intake | [DECISION] | Current collaboration state |
+| Current next single action | Reconcile the final `HANDOFF.md` into the repository only after reviewing the existing dirty worktree composition; do not begin aimy integration yet | [TODO] | This artifact is the intended content; repository write is still a separate executor action |
+| Reproducibility level | CONDITIONALLY REPRODUCIBLE | [DERIVED] | Focused tests and HEAD are known; full post-change monorepo regression and clean-worktree state are not yet re-certified |
+| Secrets | Not stored here | [DECISION] | Use environment injection / redacted fixtures |
 
 ---
 
 ## 1. Project Identity
 
-Axiom 是专属于本地 **Pi Agent** 的确定性安全研究与漏洞确权机架 (Deterministic Cognitive OS / Security Research Capability Platform)。
-- **核心定位**：Pi 拥有通用推理、规划与意图；Axiom 拥有底层受控物理执行与不可篡改证据固化能力；人类专家拥有独占的最终提交批准权。
-- **哲学基石**：不相信大模型的猜忌，不依赖脆弱的正则。唯有套接字原始二进制字节 (`raw_bytes`) 击穿安全不变量 (`Security Invariants`)，方可确立为客观技术事实。
-- **产品形态**：100% 极客无头 CLI 架构，坚决剔除任何前端或桌面 UI（Tauri / React）杂音。
+### 1.1 Mission
+
+Axiom is a deterministic, evidence-first security research capability platform intended to operate under Pi Agent orchestration.
+
+The intended separation of responsibilities is:
+
+```text
+Pi Agent / reasoning layer
+        ↓
+plan / hypothesis / intent
+        ↓
+Axiom controlled research capability
+        ↓
+Capability + RoE gates
+        ↓
+single physical network path
+        ↓
+canonical evidence
+        ↓
+Truth Oracle
+        ↓
+verification / promotion
+        ↓
+human review
+        ↓
+manual submission
+```
+
+The system is deliberately designed so that an LLM can propose hypotheses, plans, transformations, or reports, but cannot manufacture technical truth.
+
+### 1.2 Engineering philosophy
+
+[DECISION]
+
+- Evidence beats prose.
+- A test passing does not by itself prove architecture compliance.
+- Code existing does not by itself prove the architecture.
+- Technical truth belongs to the physical execution/evidence/Oracle/verification chain rather than to report projections or model output.
+- Live network execution requires explicit authorization and a capability/RoE boundary.
+- Track A offline fixtures and Track B authorized live research remain separate.
+- CONFIRMED is a gated state, not a descriptive label.
+- Human approval remains the final submission authority.
 
 ---
 
 ## 2. Current Mission
 
-完成全工作区跨语言最终验收 (Full Monorepo Final Release Acceptance)，锁定 `v0.1.0-mvp` 交付基线，验证全三语言工作区（Rust `crates/*` + Python `python/*` + Node.js `node/*`）的自洽性与一致性。
+### 2.1 Mission state
+
+The project is in a **pre-live-canary safety closure / stabilization state**, not in a “scan as much as possible” state.
+
+The immediate safety concern found during D6 archaeology was that the standard CLI authorization JSON exposed a boolean `allow_destructive`. Before the fix, a user could write:
+
+```json
+{
+  "allow_destructive": true
+}
+```
+
+and obtain a scope containing destructive methods without an independently trusted destructive approval source.
+
+That behavior is now fail-closed.
+
+### 2.2 Current state machine position
+
+```text
+Previous D6 RED
+    ↓
+RED: self-authored allow_destructive=true enabled DELETE
+    ↓
+GREEN: AuthorizationPrerequisiteError before ResearchScope construction
+    ↓
+Focused regression PASS
+    ↓
+CURRENT STATE: D6/RoE focused safety contract GREEN
+    ↓
+NEXT: HANDOFF/provenance stabilization
+    ↓
+FUTURE: aimy A0/A1 intake
+```
+
+The project must not jump directly from this point into live target execution merely because the focused tests are green.
 
 ---
 
 ## 3. Current Objective
 
-执行工作区多语言协同验收指令，验证 Node.js 扩展基准、Rust 监督器编排与 Python 核心算法引擎的协同稳定，固化发布版本摘要。
+### CURRENT OBJECTIVE
+
+**Maintain the fail-closed D6 live-canary authorization boundary and finish repository-state/document provenance reconciliation before starting the next research-capability workstream.**
+
+The objective is intentionally narrower than “finish Axiom” or “integrate aimy.”
+
+### What is already locked by evidence
+
+[FACT]
+
+The destructive self-grant path is blocked before `ResearchScope(...)` construction.
+
+Current observed control flow:
+
+```text
+standard --authorization-record JSON
+        ↓
+parse/load authorization
+        ↓
+if allow_destructive=true
+        ↓
+AuthorizationPrerequisiteError
+        ↓
+STOP
+        ↓
+ResearchScope is not constructed
+        ↓
+DELETE-enabled scope cannot exist through that path
+```
+
+The focused D6 + RoE contract is green:
+
+```text
+D6 contract:   13 passed / 0 failed
+D6 + RoE:      17 passed / 0 failed
+```
 
 ---
 
 ## 4. Next Single Action
 
-`[DONE]` → **`[TODO]`**
-> **Unique Next Action: Plan the first authorized live canary slice.**
-> Full monorepo multi-language release acceptance sweep already certified green (Rust 14/14, Node 1/1, Python 254/254, Ruff 0 errors). The MVP preflight baseline is locked and fail-closed live authorization is certified. The next single action is to design and scope the first authorized external live-canary slice (legal authorization record + read-only `GET`/`HEAD` only, `allow_destructive=False`), per AD-07.
+### NEXT SINGLE ACTION
+
+**Have the project executor reconcile the final repository `HANDOFF.md` with the dirty worktree, preserving the verified D6 GREEN state while clearly separating unrelated/document-relocation changes.**
+
+This is one logical action: make the repository handoff file match the validated current state.
+
+### Why this is the next action
+
+[DERIVED]
+
+A new AI cannot safely resume from a handoff that simultaneously says “D6 RED/BLOCKED” and has a HEAD containing the destructive fail-closed fix.
+
+The current worktree also contains unrelated document relocation/history work and untracked authorization-loader artifacts. Those must not silently become part of a “just the D6 fix” narrative.
+
+### Not part of this action
+
+- Do not integrate aimy.
+- Do not add a destructive approval protocol.
+- Do not run a live external scan.
+- Do not refactor transport/oracle/promotion layers.
+- Do not commit unrelated documentation moves just to make the tree look clean.
 
 ---
 
 ## 5. Current Scope
 
-- **工程层级**：Monorepo 工作区根目录集成与发布验收。
-- **涉及模块**：
-  - `crates/core`（Rust 监督器与 IPC 编排）
-  - `python/packages/core`（Python 核心算法、网关、图谱、门禁与交付投影）
-  - `node/packages/core`（Node.js Agent 适配桩契约）
-- **核心契约**：跨语言 Stdio IPC、8 大正交交付产物、12 步因果全真值链。
+### 5.1 Production code scope
+
+Current safety-focused modules:
+
+```text
+python/packages/core/src/axiom/brain/scope.py
+python/scripts/run_targeted_audit.py
+```
+
+Primary concerns:
+
+```text
+CanaryAuthorizationRecord
+ResearchScope
+RoEEnforcementGate
+AuthorizationPrerequisiteError
+authorization JSON loader
+live-canary CLI binding
+destructive-method capability selection
+```
+
+### 5.2 Test scope
+
+Primary current D6 contract:
+
+```text
+python/tests/test_d6_live_canary_negative_contract.py
+```
+
+Related RoE contract:
+
+```text
+python/tests/test_roe_enforcement_gate_contract.py
+```
+
+Additional authorization loader test currently exists as untracked worktree content:
+
+```text
+python/tests/test_authorization_loader_contract.py
+```
+
+That loader test is useful evidence but is **not yet part of the committed HEAD**.
+
+### 5.3 Configuration scope
+
+Current related configuration/example:
+
+```text
+configs/examples/authorized_canary.example.json
+```
+
+This file is currently untracked according to the latest Git audit.
+
+### 5.4 Architecture layers in scope
+
+```text
+authorization target
+    ↓
+Scope / RoE
+    ↓
+Capability boundary
+    ↓
+Tool Gateway
+```
+
+The current change does not require changes to:
+
+```text
+HttpTransport
+CurlToolAdapter
+Truth Oracle
+FreshVerifier
+IndependentVerifier
+PromotionGate
+BountyEligibilityGate
+Rust Supervisor / IPC
+Node agent harness
+```
 
 ---
 
 ## 6. Out of Scope
 
-- ❌ 严禁向外部未授权互联网目标发起无书面凭据的网络发包（严禁破坏实弹金丝雀法定授权前置红线）；
-- ❌ 严禁引入任何 GUI、Web 界面或图形化组件；
-- ❌ 严禁随意重构既有的目录三界律边界；
-- ❌ 严禁回退已建立的 8 大阶段安全不变量。
+The following are explicitly out of scope for the current objective:
+
+### 6.1 No aimy integration yet
+
+[DECISION]
+
+Aimy is a future research-capability supplier / attack-knowledge source, not a second scanner or second network executor.
+
+Do not port its physical network execution architecture into Axiom.
+
+### 6.2 No second network path
+
+Never introduce:
+
+```text
+requests.Session
+direct requests
+raw socket network probes
+browser-native network execution
+arbitrary subprocess network tools
+parallel executor that bypasses the canonical transport
+```
+
+The canonical physical path remains:
+
+```text
+HttpTransport
+    ↓
+CurlToolAdapter
+    ↓
+curl subprocess
+```
+
+### 6.3 No invented destructive approval protocol
+
+[UNKNOWN]
+
+The architecture requires an independently authorized destructive approval, but the current data model does not yet define a trusted approval artifact/signature/issuer/second-factor protocol.
+
+Do not invent those fields merely to make a test convenient.
+
+### 6.4 No live production target execution
+
+Current focused test evidence is local/offline. A live external target requires the full authorization/RoE/capability boundary and separate operational approval.
+
+### 6.5 No broad refactor
+
+Do not use this state as a reason to refactor:
+
+```text
+IPC
+agent framework
+Node runtime
+transport
+truth pipeline
+reporting
+directory structure
+package layout
+```
+
+### 6.6 No GUI work
+
+Desktop UI is not part of the security research mainline.
+
+### 6.7 No performance optimization
+
+Concurrency/rate-control design is a separate concern from the current authorization safety closure.
 
 ---
 
 ## 7. Last Known Good State
 
+## 7.1 Most recent focused known-good state
+
+[FACT]
+
+Date: 2026-10-07 (session date; exact test execution timestamp not retained here)
+
 ```text
-[Verification Baseline Snapshot]
-  ├─ Python uv workspace:  uv run pytest -q ➔ 254 passed in 16.39s (0 failed, 0 skipped)
-  ├─ Python Ruff linter:   uv run ruff check packages tests scripts ➔ All checks passed! (0 errors, 0 warnings)
-  ├─ Rust cargo workspace: cargo test --workspace ➔ 14 passed in 0.08s (0 failed)
-  ├─ Node pnpm workspace:  pnpm --dir node test ➔ core package exports marker constant (1/1 passed)
-  └─ Working tree status:  Clean / Hermetic configuration locked
+Command:
+uv run --group dev pytest -q \
+  tests/test_d6_live_canary_negative_contract.py \
+  tests/test_roe_enforcement_gate_contract.py
+
+Result:
+17 passed / 0 failed
+```
+
+D6-only result:
+
+```text
+13 passed / 0 failed
+```
+
+### 7.2 Behaviors verified
+
+[FACT]
+
+The focused regression proves, at minimum, that:
+
+- required authorization contracts remain exported;
+- live canary defaults remain read-only;
+- destructive verbs are blocked by default;
+- out-of-scope targets are blocked;
+- excluded canary paths remain blocked;
+- valid read-only authorization can pass the relevant RoE gate;
+- authorization/domain mismatch remains blocked;
+- standard authorization JSON with `allow_destructive=true` is rejected before `ResearchScope` construction;
+- the self-grant regression records no DELETE-enabled scope creation.
+
+### 7.3 Historical broad baseline
+
+[FACT, historical baseline]
+
+Before the latest D6-focused edits, the project had a broader offline baseline reported as:
+
+```text
+Python: 248 passed
+Rust:   15 passed
+Ruff:   0 errors / 0 warnings
+Node:   smoke test passed
+```
+
+This is a **historical recovery anchor**, not a current post-change full-regression certification.
+
+A new AI must not state “the entire monorepo is currently green” solely from this historical baseline.
+
+### 7.4 Current worktree state
+
+[FACT]
+
+The worktree is dirty.
+
+The latest audit reported:
+
+```text
+HEAD = 01a4d361...
+branch = main
+origin/main = 488ac16...
+HEAD ahead by = 1 commit
+```
+
+Tracked modifications include:
+
+```text
+HANDOFF.md
+docs/ai/*.md               # one or more deleted markdown files; exact set not fully enumerated in the audit
+python/packages/core/src/axiom/brain/scope.py
+python/scripts/run_targeted_audit.py
+python/tests/test_d6_live_canary_negative_contract.py
+```
+
+Untracked files include:
+
+```text
+configs/examples/authorized_canary.example.json
+docs/AXIOM-ARCHITECTURE-DECISIONS.md
+docs/AXIOM-ROADMAP.md
+docs/GPT分析报告：aimy定位和拿主意.md
+python/tests/test_authorization_loader_contract.py
+```
+
+Important provenance fact:
+
+```text
+The destructive fail-closed code itself is already in HEAD 01a4d36.
+```
+
+Therefore the current uncommitted `run_targeted_audit.py` change is primarily the authorization-loader relocation/import work, not the destructive fail-closed fix itself.
+
+---
+
+## 8. Completed Work
+
+| Item | Status | Evidence | Files | Notes |
+|---|---|---|---|---|
+| D6 missing live authorization must fail closed | DONE | Focused D6 test passed | `scope.py` / D6 test | External scope with missing auth no longer bypasses authorization prerequisite |
+| D6 error precedence preservation | DONE | 7/7 at earlier focused stage; current 17-test combined regression still green | `scope.py` / RoE tests | Order remains Host Scope → Method/Destructive → Excluded Path → Live Authorization |
+| CLI authorization-record input | DONE in current implementation | Focused auth tests passed; CLI accepts `--authorization-record` | `run_targeted_audit.py`, `scope.py`, tests | Loader contract is partly uncommitted in current worktree |
+| Read-only live-canary method policy | DONE | D6 focused tests passed | `run_targeted_audit.py` | Standard record does not automatically expose DELETE |
+| Destructive self-grant fail-closed | DONE | 13 D6 + 17 combined focused tests passed | `run_targeted_audit.py`, D6 test in HEAD | `allow_destructive=true` from standard JSON raises `AuthorizationPrerequisiteError` before Scope creation |
+| DELETE-enabled Scope prevention on self-grant | DONE | Spy captured no Scope on rejection | D6 negative test | No silent downgrade to read-only |
+| Git provenance reconciliation | DONE | HEAD/branch/origin relationship directly checked | Git state | HEAD is one commit ahead of origin/main |
+| Aimy architectural archaeology | DONE as research input | Dedicated analysis/report exists as untracked document | `docs/GPT分析报告：aimy定位和拿主意.md` | Research-only; no aimy code modified |
+| Final HANDOFF artifact | DONE in this session | This file | `HANDOFF.md` artifact | Repository installation is a separate executor action |
+
+### 8.1 Destructive Green evidence chain
+
+```text
+RED:
+self-authored allow_destructive=true
+→ DELETE became enabled
+
+ROOT CAUSE:
+standard authorization record contained an untrusted boolean
+with no independent destructive approval provenance
+
+GREEN:
+if auth_record is not None and auth_record.allow_destructive:
+    raise AuthorizationPrerequisiteError(...)
+
+PLACEMENT:
+raise occurs before ResearchScope(...)
+
+OBSERVATION:
+captured Scope state remains empty / not created
+
+REGRESSION:
+D6 = 13 passed
+D6 + RoE = 17 passed
 ```
 
 ---
 
-## 8. Completed Work (Phases 0–7 Roadmap Matrix)
-
-| Phase | Objective | Status | Evidence & Protected Behavior | Files / Modules |
-|---|---|:---:|---|---|
-| **Phase 0** | P0 Conformance Closure | `DONE` | 消除 D5 第二物理路径与 D6 时序倒置；`PromotionGate.promote()` 成为 `CONFIRMED` 唯一来源；AST 审计证明 0 违规出网 | `axiom.recon.download`<br>`axiom.gates.verification` |
-| **Phase 1** | D2 Capability Enforcement | `DONE` | 将 `allowed-tools` 转化为 `CapabilityEnforcementGate`；在 `HttpTransport` 与 `CurlToolAdapter` 强制实行 Fail-Closed 门禁 | `axiom.tools.contracts`<br>`axiom.tools.transport`<br>`axiom.tools.curl_adapter` |
-| **Phase 2** | D3 Research Boundary | `DONE` | 证明图谱投影纯度（阻断空物证与空哈希注入）；`InformationGainPlanner` 物理剔除增益归零的死循环假说；`max_turns=0` 确定性截断 | `axiom.graph.engine`<br>`axiom.planner.engine`<br>`axiom.brain.research_loop` |
-| **Phase 3** | D4 Cross-Language IPC | `DONE` | 冻结 7 字段强类型 `ResearchTask` 契约，废除静默兜底；Rust 监督器结构化解析 Worker 错误回传；端到端 Stdio 互通 | `crates/core/src/orchestrator.rs`<br>`axiom.recon.research_adapter`<br>`axiom.recon.research_worker` |
-| **Phase 4** | Track A Vertical MVP | `DONE` | 在 `LocalFixtureServer` 本地端口上端到端打通 12 步不可逆因果全真值链，彻底淘汰测试桩手工伪造直接赋权漏洞 | `tests/test_benchmark_track_a_e2e.py`<br>`axiom.verifier.fresh_verifier`<br>`axiom.gates.bounty_eligibility` |
-| **Phase 5** | Delivery Projection | `DONE` | 证明只读双零纯度；实现 OpenSSF OpenVEX 0.2.0 与 OASIS SARIF 2.1.0 标准导出；交付清单升阶为 8 大正交产物 | `axiom.reporting.projector`<br>`axiom.reporting.knowledge`<br>`axiom.reporting.models` |
-| **Phase 6** | Track B Live Canary | `DONE` | 确立 `CanaryAuthorizationRecord` 法定外部授权前置拦截；确立 `allow_destructive=False` 只读优先策略，物理阻断未授权 `DELETE` | `axiom.brain.scope`<br>`tests/test_d6_live_canary_negative_contract.py` |
-| **Phase 7** | Production Hardening | `DONE` | 纠正将 429 限流与网络断流误判为防守成功的真值归纳漏洞，确定性单射为 `RATE_LIMITED` / `TRANSPORT_FAILED`；验证撕裂日志自愈与哈希防漂移 | `axiom.brain.research_loop`<br>`axiom.audit.checkpoint`<br>`axiom.audit.trace` |
-
----
-
-### 8.1 本周周期已完成安全加固 (D6 Live Canary Authorization Hardening)
-
-- **Fail-Closed 外部目标授权硬拦截**：`RoEEnforcementGate.assert_allowed()` 对非本地 (非 `127.0.0.1` / `localhost`) 的实弹目标，在物理发包前强制校验 `CanaryAuthorizationRecord`；无授权记录或授权不覆盖目标主机时立即抛 `AuthorizationPrerequisiteError` 拒绝 (Fail-Closed)。
-- **封死特权自授**：CLI 标准授权输入声明 `allow_destructive=true` 即被一票否决，普通授权记录无法自我升级为破坏性授权。
-- **贯通 CLI `--authorization-record` 授权供应链**：`--authorization-record` 指向的 JSON 法定授权凭证完整绑定至 `ResearchScope.authorization_record`，端到端可追溯。
-- **scripts/ 静态 Lint 债务清零**：`assemble_triage_tasks.py` 与 `triage_dual_track_comparator.py` 的 F401 / B904 / B905 / F841 全部修复，`ruff check packages tests scripts` 全仓 0 errors。
-
 ## 9. Changed Files
 
-### Added
-- `python/tests/test_d2_capability_enforcement_negative_contract.py` (D2 能力权限负向防线)
-- `python/tests/test_d3_research_boundary_negative_contract.py` (D3 投影纯度与死循环熔断防线)
-- `python/tests/test_d4_ipc_contract.py` (D4 跨语言 7 字段传输防线)
-- `python/tests/test_d4_track_a_lineage_negative_contract.py` (Track A 全因果链防线)
-- `python/tests/test_d5_delivery_projection_negative_contract.py` (Phase 5 交付投影防线)
-- `python/tests/test_d6_live_canary_negative_contract.py` (Track B 实弹授权与只读防线)
-- `python/tests/test_d7_production_hardening_contract.py` (Phase 7 容错自愈与 429 限流防线)
+## 9.1 Added
 
-### Modified
-- `python/pyproject.toml` (注入 hermetic 封闭静态分析配置与单测规则豁免)
-- `python/packages/core/src/axiom/tools/contracts.py` (实现 `CapabilityEnforcementGate` 与 `ToolCapabilityViolationError`)
-- `python/packages/core/src/axiom/tools/transport.py` (绑定 `skill_context` 并前置能力权限校验)
-- `python/packages/core/src/axiom/tools/curl_adapter.py` (入口加固能力门禁，修复计时时序与循环变量)
-- `python/packages/core/src/axiom/graph/engine.py` (强制物证 ID 与抗篡改哈希非空断言)
-- `python/packages/core/src/axiom/planner/engine.py` (硬剔除收益归零与已终结假说候选)
-- `python/packages/core/src/axiom/recon/research_adapter.py` (废除静默兜底，强制 7 字段强校验)
-- `crates/core/src/orchestrator.rs` (Rust 监督器结构化解析 Worker 错误回传)
-- `python/packages/core/src/axiom/reporting/projector.py` (实现 `render_openvex_json` 并原子落盘 8 大交付物)
-- `python/packages/core/src/axiom/brain/scope.py` (增加 `CanaryAuthorizationRecord`，确立只读优先默认策略)
-- `python/packages/core/src/axiom/brain/research_loop.py` (实现 429 限流与断流的确定性真值单射)
-- `python/tests/test_benchmark_track_a_e2e.py` (权威升级贯通 12 步因果全真值链)
-- `python/tests/test_reporting_projections_contract.py` (断言 8 大交付物)
-- `python/tests/test_targeted_audit_contract.py` (断言 8 大交付物)
+### Current worktree, untracked
+
+```text
+configs/examples/authorized_canary.example.json
+docs/AXIOM-ARCHITECTURE-DECISIONS.md
+docs/AXIOM-ROADMAP.md
+docs/GPT分析报告：aimy定位和拿主意.md
+python/tests/test_authorization_loader_contract.py
+```
+
+Classification:
+
+- authorization example: related to D6 authorization contract;
+- root-level architecture/roadmap docs: document-structure work, not runtime code;
+- aimy report: research/documentation only;
+- loader contract test: related to authorization loader, but outside the original D6 test file.
+
+### Current artifact
+
+```text
+HANDOFF.md
+```
+
+This artifact is the cross-session engineering state snapshot. The copy generated in this session is available outside the project worktree and must be installed into the repository by the project executor.
+
+## 9.2 Modified
+
+```text
+python/packages/core/src/axiom/brain/scope.py
+python/scripts/run_targeted_audit.py
+python/tests/test_d6_live_canary_negative_contract.py
+HANDOFF.md
+```
+
+### Important provenance detail
+
+The fail-closed destructive authorization change is already present in HEAD `01a4d36`.
+
+The working-tree `scope.py` change adds/moves the authorization loader and does not modify the existing `ResearchScope`/RoE contract.
+
+The working-tree `run_targeted_audit.py` change imports the loader rather than keeping a duplicate local loader.
+
+## 9.3 Deleted
+
+The latest audit reports deletions under:
+
+```text
+docs/ai/*.md
+```
+
+The exact set of deleted files was not fully enumerated in the returned audit.
+
+Do not assume those deletions are part of D6.
+
+## 9.4 Moved / relocated
+
+[FACT / PARTIALLY KNOWN]
+
+The current worktree contains root-level:
+
+```text
+docs/AXIOM-ARCHITECTURE-DECISIONS.md
+docs/AXIOM-ROADMAP.md
+```
+
+while prior paths included:
+
+```text
+docs/ai/AXIOM-ARCHITECTURE-DECISIONS.md
+docs/ai/AXIOM-ROADMAP.md
+```
+
+This appears to be documentation relocation/history work.
+
+The exact intended final path contract is not independently re-certified here.
+
+## 9.5 Structure Contract
+
+[DECISION]
+
+Do not casually reorganize these boundaries:
+
+```text
+crates/                  Rust workspace / system core / supervisor / IPC
+python/                  Python uv workspace / research logic
+python/packages/core/src/ Axiom Python production core
+python/tests/            Python behavior and contract tests
+python/scripts/          executable production scripts
+node/                    Node workspace / agent-side tooling
+configs/                 declarative configuration
+data/                    target / research data
+models/                  model artifacts / metadata
+artifacts/               generated reports / research artifacts
+docs/                     durable architecture / ADR / roadmap / research docs
+tools/                    durable project tooling
+tmp/                     temporary research and one-off verification work
+```
+
+Directory boundaries are engineering contracts, not suggestions.
 
 ---
 
 ## 10. Current Architecture
 
-### 10.1 Monorepo 三界律拓扑
+## 10.1 Monorepo topology
+
 ```text
-project-root/
-├── crates/             # Rust Workspace: 监督器 (Supervisor)、批处理编排、进程生命周期
-├── python/             # Python uv Workspace: AI/ML 模型、AST 解析、工具网关、证据内核、确权门禁
-├── node/               # Node.js pnpm Workspace: Agent Harness、CLI 扩展工具生态
-├── configs/            # 声明式五层级联配置中心 (base -> profile -> local -> env -> CLI)
-├── docs/               # durable 架构白皮书、ADR 记录、Roadmap 与防偏航宪法
-└── tools/              # 长期工程工具 (inspect.sh 探针、Repomix 打包配置)
+Axiom
+├── crates/                       Rust 2024 workspace, resolver 3
+│   └── core/                     system orchestration / supervision / IPC
+├── python/                       uv workspace
+│   ├── packages/core/src/        Axiom production Python core
+│   │   └── axiom/
+│   │       ├── brain/
+│   │       ├── evidence/
+│   │       ├── findings/
+│   │       ├── gates/
+│   │       ├── graph/
+│   │       ├── oracle/
+│   │       ├── planner/
+│   │       ├── recon/
+│   │       ├── reporting/
+│   │       ├── skills/
+│   │       ├── tools/
+│   │       ├── triage/
+│   │       └── verifier/
+│   ├── packages/core/tests/      package-local tests / smoke
+│   └── tests/                    behavior / negative-contract / E2E tests
+├── node/                         pnpm NodeNext TypeScript workspace
+├── configs/                      configuration
+├── data/                         research/target data
+├── models/                       model assets / metadata
+├── artifacts/                    outputs / reports
+├── docs/                         durable documentation
+├── tools/                        project tooling
+└── tmp/                          temporary verification
 ```
 
-### 10.2 不可逆因果 12 步全真值链 (The 12-Stage Fact Lineage)
+### 10.2 Canonical truth lineage
+
+[DECISION]
+
+The intended evidence-first pipeline is:
+
 ```text
-[1. Skill Match] (.agents/skills/*/SKILL.md)
-       ↓
-[2. Capability Gate] (CapabilityEnforcementGate.assert_tool_allowed)
-       ↓
-[3. Planner] (InformationGainPlanner.plan() - 收益归零死循环硬剔除)
-       ↓
-[4. Tool Gateway] (CurlToolAdapter - -K 凭据进程隔离，默认 TLS 校验)
-       ↓
-[5. Canonical Evidence] (ToolResult.raw_bytes ➔ EvidenceRecord / content_hash)
-       ↓
-[6. Truth Oracle] (DeterministicDenialClassifier / InvariantEvaluator)
-       ↓
-[7. Candidate] (FindingRecord: verdict=NEEDS_VALIDATION, severity=None)
-       ↓
-[8. PoC Container] (PoCSpecification - 最小自洽无探测历史污染)
-       ↓
-[9. Fresh Verification] (FreshSandboxVerifier - 双盲物理穿越，TLS=True，新鲜度证明)
-       ↓
-[10. Independent Verification] (IndependentVerifier - originator_id != verifier_id)
-       ↓
-[11. Single Promotion Edge] (PromotionGate.promote() ➔ 唯一合法产生 CONFIRMED)
-       ↓
-[12. Bounty Gate & Projection] (BountyEligibilityGate ➔ ReportProjector 输出 8 大交付物)
+1. authorization target / Scope of engagement
+        ↓
+2. Skill / task match
+        ↓
+3. Capability Gate
+        ↓
+4. Tool Gateway
+        ↓
+5. Physical Execution
+        ↓
+6. Canonical Evidence
+        ↓
+7. Truth Oracle
+        ↓
+8. Candidate / Finding
+        ↓
+9. Fresh Verification
+        ↓
+10. Independent Verification
+        ↓
+11. PromotionGate
+        ↓
+12. CONFIRMED
+        ↓
+13. BountyEligibilityGate
+        ↓
+14. Submission Package
+        ↓
+15. Human Approval
+        ↓
+16. Manual Submission
 ```
+
+Not every numbered historical diagram uses exactly the same stage count; the invariant is the causal ordering and single promotion edge, not cosmetic numbering.
+
+### 10.3 Physical network path
+
+[DECISION]
+
+Only one actual HTTP execution path is allowed:
+
+```text
+HttpTransport
+      ↓
+CurlToolAdapter
+      ↓
+curl subprocess
+```
+
+`HttpTransport` is a façade, not a second executor.
+
+Its transport defaults include TLS verification.
+
+### 10.4 Track separation
+
+```text
+Track A = local/offline deterministic fixture research
+Track B = authorized live canary
+```
+
+Track A must not be used to justify claims about external live authorization.
+
+Track B must remain gated by explicit authorization, scope/RoE, and capability enforcement.
 
 ---
 
-## 11. Architecture Decisions (ADR Register Highlights)
+## 11. Architecture Decisions
 
-### AD-01 (D1) Product Boundary
-- **Decision**: Axiom 是专属于 Pi Agent 的安全能力平台，不自建通用认知智能体。
-- **Why**: 意图属于 Pi，执行属于 Axiom，底线属于 Core，授权属于人类。
-- **Do not revert unless**: 出现颠覆性的独立产品定位重构。
+### Decision AD-01 — Axiom is a security research capability platform
 
-### AD-02 (D2) Skill & Tool Capability Boundary
-- **Decision**: 技能声明式 `allowed-tools` 必须在 Tool Gateway 强制物理鉴权。
-- **Why**: 消除“解析不等于执行”漏洞，阻断未声明工具越权调用。
-- **Do not revert unless**: Agent Skills 规范发生重大版本标准变迁。
+**Decision**
 
-### AD-03 (D3) Research Engine ↔ Core Boundary
-- **Decision**: 套接字 `raw_bytes` 与 `content_hash` 是唯一真值源，图谱为只读单向投影。
-- **Why**: 防止大模型或图谱反向捏造漏洞事实。
-- **Do not revert unless**: 引入形式化密码学硬件物证体系。
+Axiom is not a generic autonomous browser or attack framework. It is a controlled research/evidence platform for Pi Agent.
 
-### AD-04 (D4) Cross-Language IPC Boundary
-- **Decision**: Rust 统管进程生命周期与批处理，Python 统管算法与领域模型，严格冻结 7 字段传输契约。
-- **Why**: 强类型监督器保障系统容错，单 Worker 崩溃绝不击垮整批调度。
-- **Do not revert unless**: 统一重构为共享内存或跨语言 FFI。
+**Why**
 
-### AD-05 (D5) Single Physical Execution Path
-- **Decision**: 全局唯一物理发包通道收敛至 `CurlToolAdapter`，彻底消灭第二物理网络出口。
-- **Why**: 统一实施凭据隔离、RoE 门禁、超时控制与原始物证哈希采集。
-- **Do not revert unless**: 引入经过五大铁律审查的新型物理执行引擎扩展。
+The project must keep reasoning, controlled physical execution, and human final authority separated.
 
-### AD-06 (D6) Canonical Fact Lineage & Single Promotion Edge
-- **Decision**: 全局仅允许 `PromotionGate.promote()` 产生 `Verdict.CONFIRMED`，严禁私自盖章与时序倒置。
-- **Why**: 保证漏洞结论必须经过独立复核，杜绝自复核作弊。
-- **Do not revert unless**: 出现多法官共识协议升级。
+**Alternatives rejected**
 
-### AD-07 (D7) Real Authorized Target & Canary Boundary
-- **Decision**: 离线测试桩 (Track A) 与外网实弹 (Track B) 物理绝对隔离；实弹切片必须具备外部法定授权凭据，且默认执行排除 `DELETE` 的只读优先策略。
-- **Why**: 杜绝生产破坏与未授权网络攻击风险。
-- **Do not revert unless**: 获得书面明确授权的高危破坏性专项交战演练。
+- Letting the LLM directly decide technical truth.
+- Letting reporting output become a second source of truth.
+- Building a second independent network executor.
+
+**Evidence**
+
+Existing architecture, tests, gate chain, and transport design.
+
+**Do not revert unless**
+
+New production-source evidence changes the responsibility boundary.
+
+---
+
+### Decision AD-02 — Single physical network path
+
+**Decision**
+
+All network requests must terminate through the canonical transport path.
+
+**Why**
+
+Multiple network paths make capability enforcement, RoE enforcement, evidence capture, and provenance incomplete.
+
+**Alternatives rejected**
+
+Direct `requests`, raw sockets, browser network calls, arbitrary subprocess network tools, parallel bypass executors.
+
+**Evidence**
+
+`python/packages/core/src/axiom/tools/transport.py` and `curl_adapter.py` architecture.
+
+**Do not revert unless**
+
+A formally reviewed architecture decision establishes a replacement that preserves exactly one authoritative physical execution path.
+
+---
+
+### Decision AD-03 — Research projections are not technical truth
+
+**Decision**
+
+ResearchGraph, Finding, Report, UI projections, and Knowledge Cards are projections from the evidence/Oracle chain.
+
+**Why**
+
+A projection must never become an independent source of truth that can disagree with physical evidence.
+
+**Alternatives rejected**
+
+- Confirming findings solely from model output.
+- Treating report generation as a promotion mechanism.
+
+**Evidence**
+
+Truth lineage and PromotionGate architecture.
+
+**Do not revert unless**
+
+A new source-of-truth contract is formally established and all dependent gates are redesigned coherently.
+
+---
+
+### Decision AD-04 — CONFIRMED has one promotion edge
+
+**Decision**
+
+`PromotionGate` is the sole valid transition into `CONFIRMED`.
+
+**Why**
+
+Technical truth needs a deterministic, auditable promotion point.
+
+**Alternatives rejected**
+
+Direct `Finding(status="CONFIRMED")`, report-side confirmation, or model-generated confirmation.
+
+**Evidence**
+
+`python/packages/core/src/axiom/gates/verification.py`.
+
+**Do not revert unless**
+
+A new architecture explicitly preserves a unique audited promotion edge.
+
+---
+
+### Decision AD-05 — Bounty eligibility is separate from technical truth
+
+**Decision**
+
+`BountyEligibilityGate` decides eligibility for submission/reporting semantics; it does not mutate technical truth.
+
+**Why**
+
+Eligibility depends on program rules, while truth depends on evidence and verification.
+
+**Evidence**
+
+`python/packages/core/src/axiom/gates/bounty_eligibility.py`.
+
+**Do not revert unless**
+
+A formal contract merges the concepts without reintroducing epistemic ambiguity.
+
+---
+
+### Decision AD-06 — Live canary is read-only by default
+
+**Decision**
+
+External live canary execution is read-only by default.
+
+**Why**
+
+Live research has real operational impact. Destructive behavior must not be enabled by ordinary configuration.
+
+**Evidence**
+
+ADR 0007 / D6 contract / focused negative tests.
+
+**Do not revert unless**
+
+A new formal live-engagement authorization design is established and independently reviewed.
+
+---
+
+### Decision AD-07 — Standard authorization JSON cannot self-grant destructive permission
+
+**Decision**
+
+The standard `--authorization-record` input cannot authorize destructive methods solely by setting `allow_destructive=true`.
+
+**Why**
+
+The boolean has no independent provenance. Accepting it as authoritative allows self-authorization.
+
+**Correct fix**
+
+Fail closed with the existing `AuthorizationPrerequisiteError` before `ResearchScope` is constructed.
+
+**Wrong fixes rejected**
+
+- silently convert `true` to `false`;
+- construct the scope and rely on downstream blocking;
+- add an unapproved signature/issuer protocol merely for this patch.
+
+**Evidence**
+
+RED test `test_cli_cannot_self_grant_destructive_authorization` followed by current D6/RoE green regression.
+
+**Do not revert unless**
+
+A formally defined and trusted second-level authorization source is implemented.
+
+---
+
+### Decision AD-08 — aimy is a knowledge/capability supplier, not a second scanner
+
+**Decision**
+
+Aimy may supplement Axiom's research attack knowledge and hypothesis space, but must not create a second physical attack execution architecture.
+
+**Why**
+
+Axiom's strength is deterministic execution/evidence provenance; aimy's useful content is primarily detector/payload/heuristic knowledge.
+
+**Alternatives rejected**
+
+- importing aimy's `requests.Session` execution directly;
+- raw socket OOB execution;
+- uncontrolled ThreadPoolExecutor network fan-out;
+- browser-based network execution;
+- weaponization / reverse shell / auto-pwn;
+- automatic target or method expansion.
+
+**Evidence**
+
+Aimy archaeology report against `aimy-skill` commit `2f68e36`.
+
+**Do not revert unless**
+
+A new architecture explicitly changes the single-executor invariant.
 
 ---
 
 ## 12. Data / API / Type Contracts
 
-### 12.1 跨语言核心契约 (`ResearchTask` 7-Field Schema)
-- `task_id: str` (任务唯一标识)
-- `endpoint_id: str` (规范路由标识 `METHOD:PATH`)
-- `coverage_id: str` (审计单元覆盖标识)
-- `hypothesis_id: Optional[str]` (绑定的认知假说 ID)
-- `profile: str` (测试攻击策略画像)
-- `method: str` (HTTP 动词大写)
-- `path: str` (RFC 3986 资源路径)
+## 12.1 `CanaryAuthorizationRecord`
 
-### 12.2 能力门禁契约 (`CapabilityEnforcementGate`)
-- `is_tool_allowed(tool_type: ToolType | str, allowed_tools: Sequence[str]) -> bool`
-- `assert_tool_allowed(tool_type, allowed_tools, skill_name=None) -> None`
-  - 异常：`ToolCapabilityViolationError(ValueError)`
+[FACT]
 
-### 12.3 8 大正交交付产物体系
-1. `findings.json` (机器可读全量发现账本)
-2. `sarif.json` (OASIS SARIF 2.1.0 国际通用缺陷交换格式标准)
-3. `openvex.json` (OpenSSF OpenVEX 0.2.0 脆弱性状态声明标准)
-4. `REPORT.md` (决策层总览审计战报)
-5. `FINDINGS-DETAIL.md` (实锤漏洞深度技术细节与调用流)
-6. `NEEDS-VALIDATION.md` (存疑待攻坚任务清单，绝不虚标严重度)
-7. `coverage-summary.md` (审计覆盖账本全景明细)
-8. `BOUNTY-SUBMISSION.md` (HackerOne / Bugcrowd 法定赏金提交草稿)
+Current dataclass contract:
+
+```text
+CanaryAuthorizationRecord
+    authorization_id: str
+    target_domain: str
+    authorized_by: str
+    authorized_at: str
+    valid_until: str
+    engagement_type: str = "READ_ONLY_CANARY"
+    allow_destructive: bool = False
+    notes: str = ""
+```
+
+The dataclass is frozen.
+
+### Semantics
+
+```text
+authorization_id
+    identifier for the engagement authorization record
+
+target_domain
+    domain covered by the authorization
+
+authorized_by
+    human/authority label supplied by the record
+    NOTE: this field alone is not treated as trusted destructive approval provenance
+
+authorized_at
+    authorization start/creation timestamp field
+
+valid_until
+    authorization expiration timestamp field
+
+engagement_type
+    defaults to READ_ONLY_CANARY
+
+allow_destructive
+    defaults to false
+    STANDARD JSON INPUT MUST NOT BE ABLE TO SELF-GRANT TRUE
+
+notes
+    optional human-readable notes
+```
+
+### Important limitation
+
+[UNKNOWN]
+
+The current model does not define a separate trusted representation for the required second-level written destructive authorization.
+
+Do not invent such a schema in the next session.
 
 ---
 
-## 13. Algorithms / Workflow State Machine
+## 12.2 `ResearchScope`
+
+[FACT]
+
+Known fields include:
 
 ```text
-Input (EndpointIR / Task)
-  ↓
-RoE Enforcement Gate (域名/排除路径/只读优先校验)
-  ↓
-Skill Capability Check (allowed-tools 预授权校验)
-  ↓
-Information Gain Planning (香农增益排队，收益<=0死循环硬熔断)
-  ↓
-Physical Tool Dispatch (CurlToolAdapter - -K凭据隔离发包)
-  ↓
-Raw Wire Observation (raw_bytes ➔ content_hash 派生)
-  ↓
-Truth Oracle Evaluation (语义等价三值逻辑 / 不变量形式化求值)
-  ↓
-Candidate Creation (Verdict.NEEDS_VALIDATION, severity=None)
-  ↓
-PoC Encapsulation (PoCSpecification 最小自洽无历史污染)
-  ↓
-Fresh Sandbox Verification (独立环境重放，物理新鲜度证明)
-  ↓
-Independent Verification (originator_id != verifier_id 独立复核)
-  ↓
-Single Promotion Edge (PromotionGate.promote() ➔ CONFIRMED 签署)
-  ↓
-Bounty Eligibility Gate (7-Question 商业合规核验底账)
-  ↓
-Read-Only Delivery Projection (双零纯度生成 8 大正交交付物)
+target_domain: str
+included_subdomains: List[str]
+excluded_paths: List[str]
+allowed_methods: List[str]
+authorization_boundary: str = "AUTHORIZED_ENGAGEMENT_ONLY"
+authorization_record: Optional[CanaryAuthorizationRecord] = None
+```
+
+Known semantics:
+
+```text
+included_subdomains
+    additional allowed subdomains
+
+excluded_paths
+    routes that are always excluded
+
+allowed_methods
+    explicit method capability set
+
+authorization_boundary
+    identifies the live authorization boundary
+
+authorization_record
+    optional authorization evidence bound to the scope
+```
+
+### Read-only method policy used by targeted audit
+
+Current CLI behavior:
+
+```text
+no authorization record / non-destructive authorization
+    → ["GET", "POST", "PUT"]
+    → DELETE excluded
+
+allow_destructive=true through standard JSON
+    → rejected before Scope construction
+```
+
+The old implementation that directly mapped an untrusted `allow_destructive=true` to DELETE is no longer valid.
+
+---
+
+## 12.3 `AuthorizationPrerequisiteError`
+
+[FACT]
+
+This is the existing error type used for authorization preconditions.
+
+It is the error selected by the destructive self-grant fix.
+
+### Current rule
+
+```text
+untrusted destructive authorization input
+    → AuthorizationPrerequisiteError
+    → no Scope creation
 ```
 
 ---
 
-## 14. Failure / Pitfall Registry
+## 12.4 CLI contract
 
-### Pitfall 1: 缺少 Hermetic 配置导致 Ruff 报出 1127 处规则噪音
-- **Symptom**: `ruff check packages tests` 刷屏 1127 处 `UP` / `RUF` / `I` 告警。
-- **Root Cause**: `python/pyproject.toml` 未声明 `[tool.ruff]`，解释器自动向外层发散查找到开发机全局配置，启用了激进代码现代化规则。
-- **Correct Fix**: 在 `pyproject.toml` 显式固化封闭的 `[tool.ruff]`，聚焦语法与潜在 Bug（`E`, `F`, `W`, `B`），声明式豁免单测 `E402`。
+[FACT / current implementation]
 
-### Pitfall 2: 模块循环导入锁定
-- **Symptom**: `ImportError: cannot import name 'CurlToolAdapter' from partially initialized module`。
-- **Root Cause**: `axiom.skills` ➔ `operators` ➔ `axiom.tools` ➔ `curl_adapter` ➔ `brain.scope` ➔ `brain` ➔ `research_loop` ➔ `transport` ➔ `curl_adapter`，导致类定义中途被反向引用。
-- **Correct Fix**: 遵循测试工程基线，在测试文件顶部显式优先导入 `from axiom.brain.scope import ResearchScope, RoEEnforcementGate` 解耦包初始化链。
-
-### Pitfall 3: 429 限流与断流被误判为“防守成功”
-- **Symptom**: 遇到 429 或断网时，系统输出 `verdict=REJECTED`, `rationale="Defense held"`。
-- **Root Cause**: `research_loop.py` 在未突破时无差别回退为 `REJECTED`。
-- **Correct Fix**: 记录微观状态码，若全为 429 映射为 `RATE_LIMITED`；若网络异常且无响应映射为 `TRANSPORT_FAILED`，坚决不谎报为防守坚固。
-
-### Pitfall 4: 盲目全局文本替换引发属性未定义
-- **Symptom**: `UnboundLocalError: 't_start'` 与 `NameError: 'v'`。
-- **Root Cause**: 使用粗暴字符串替换，误伤了 `curl_adapter.py` 第 130 行向 `-K` 写入 Header 的合法 `for k, v in ...`。
-- **Correct Fix**: 精准重构循环变量，将计时前移至 `try` 块开头，消除未绑定异常。
-
----
-
-## 15. Do Not Repeat (终极行为红线)
-
-1. ❌ **严禁脑补接口与函数体实现**：在骨架态下严禁猜测私有逻辑，必须使用 `tools/context/inspect.sh` 索取源码；
-2. ❌ **严禁手工创建与翻找文件**：必须通过自寻址 Bash 脚本与 `xclip` 管道自动化交付；
-3. ❌ **严禁执行 `python -c`**：临时逻辑写入 `tmp/` 独立执行；
-4. ❌ **严禁单案例特判打补丁**：特判出现第二处时必须退回抽象层重新设计；
-5. ❌ **严禁在门禁外私自盖章**：`Verdict.CONFIRMED` 唯一合法来源是 `PromotionGate.promote()`；
-6. ❌ **严禁伪造独立复核**：`originator_id == verifier_id` 一票否决；
-7. ❌ **严禁实弹金丝雀默认开放破坏性动词**：`allow_destructive` 默认必须为 `False`。
-
----
-
-## 16. Engineering Invariants
-
-1. **套接字原始物证唯真律**：套接字不可篡改的原始二进制字节 (`raw_bytes`) 和内容哈希 (`content_hash`) 是唯一的客观技术事实。
-2. **两权绝对分立律**：技术确权 (`PromotionGate`) 与商业合规 (`BountyEligibilityGate`) 绝对解耦。
-3. **验证绝对独立律**：发现者绝对禁止自我复核 (`originator_id != verifier_id`)。
-4. **凭据物理隔离律**：凭据绝对不进入进程命令行参数（`argv`），仅通过 `0600` 临时配置文件注入并在 `finally` 块物理销毁。
-5. **尝试计数物理单调律**：`attempts_count == len(case.attempts)`。
-6. **单一物理发包通道律**：全系统仅允许通过 `CurlToolAdapter` 驱动出网，严禁第二执行器。
-7. **交付投影双零纯度律**：投影生成期间 0 网络发包、0 状态篡改。
-8. **死循环增益归零律**：已收敛假说信息增益期望恒为 0，严禁批准进入执行计划。
-
----
-
-## 17. Open Issues
-
-- `[UNKNOWN]` Node.js 域无头 Agent Harness (`@axiom/node-core`) 目前仅有基础骨架，未来接入生产级调度时需进一步完善其 TypeScript 领域契约；
-- `[UNKNOWN]` 外部目标 `ikuai8.com` 的真实商业授权书属于外部依赖，实弹发包测试须在获得法人正式授权后方可执行。
-
----
-
-## 18. Environment / Toolchain
-
-- **OS**: Linux Mint 22.3 Cinnamon (Kernel 6.8+, x86_64)
-- **Python**: 3.12.3 via workspace-level `uv` (requires `>=3.11,<3.14`)
-- **Rust**: 2024 Edition (toolchain `stable`, workspace resolver 3)
-- **Node.js**: `>=22.18.0` via `pnpm`
-- **Linters**: Ruff `>=0.12`, Clippy, TypeScript 5.8
-- **Core CLI tools**: `curl` (POSIX with `-K` support), `xclip`
-
----
-
-## 19. Roadmap (Status: Phases 0–7 Complete)
+`python/scripts/run_targeted_audit.py` accepts an authorization record file through:
 
 ```text
-Phase 0: P0 Conformance Closure [CLOSED ✅]
-Phase 1: D2 Capability Enforcement [CLOSED ✅]
-Phase 2: D3 Research Boundary Hardening [CLOSED ✅]
-Phase 3: D4 Cross-Language IPC Hardening [CLOSED ✅]
-Phase 4: Track A Offline Single-Endpoint Vertical MVP [CLOSED ✅]
-Phase 5: Authoritative Delivery Projection [CLOSED ✅]
-Phase 6: Track B Authorized Live Canary Boundary [CLOSED ✅]
-Phase 7: Production Hardening & Recovery [CLOSED ✅]
-  │
-  ▼
-Final Acceptance & Operable MVP Tagging [CURRENT 🟢]
+--authorization-record <PATH>
+```
+
+The loader requires a JSON object containing at least:
+
+```text
+authorization_id
+target_domain
+authorized_by
+authorized_at
+valid_until
+```
+
+Optional/defaulted values include:
+
+```text
+engagement_type = "READ_ONLY_CANARY"
+allow_destructive = false
+notes = ""
+```
+
+Invalid/missing file, invalid JSON, non-object JSON, or missing required fields are treated as loader errors rather than silently accepted.
+
+### Loader provenance
+
+[FACT]
+
+The project currently has `load_authorization_record` in:
+
+```text
+python/packages/core/src/axiom/brain/scope.py
+```
+
+The current worktree has `run_targeted_audit.py` importing that loader rather than keeping a duplicate local implementation.
+
+This loader relocation is a current uncommitted worktree change and is not the same thing as the destructive fail-closed fix, which is already in HEAD.
+
+---
+
+## 12.5 ResearchTask cross-language contract
+
+[FACT]
+
+Axiom has a strict cross-language `ResearchTask` contract used by the Python/Rust boundary.
+
+The architecture requires:
+
+```text
+strict field validation
+no silent fallback
+explicit serialization contract
+crash/retry taxonomy
+duplicate prevention
+```
+
+The exact complete seven-field schema should be re-read from:
+
+```text
+python/packages/core/src/axiom/recon/research_adapter.py
+```
+
+before any cross-language changes.
+
+Do not reconstruct it from memory.
+
+---
+
+## 12.6 Evidence contract
+
+[DECISION]
+
+Technical truth is tied to canonical evidence including immutable/referenceable observation data and content hashes.
+
+A `ResearchGraph` node is projection state and should reference evidence rather than manufacture facts.
+
+---
+
+## 12.7 Finding / verification contract
+
+[DECISION]
+
+Expected truth progression:
+
+```text
+Candidate
+    ↓
+Fresh Verification
+    ↓
+Independent Verification
+    ↓
+PromotionGate
+    ↓
+CONFIRMED
+```
+
+Any code path that jumps directly to `CONFIRMED` must be treated as an architecture violation.
+
+---
+
+## 13. Algorithms / Workflow
+
+## 13.1 Current D6 authorization workflow
+
+```text
+Input:
+    authorization JSON path
+        +
+    target CLI arguments
+        ↓
+Load:
+    parse JSON
+    validate required authorization fields
+        ↓
+Decision:
+    if live external scope lacks authorization
+        → AuthorizationPrerequisiteError
+
+    if authorization record has allow_destructive=true
+        → AuthorizationPrerequisiteError
+
+    otherwise
+        → continue to scope creation
+        ↓
+Scope:
+    ResearchScope(... authorization_record=auth_record)
+        ↓
+Allowed methods:
+    read-only set unless an independently trusted destructive capability exists
+        ↓
+RoE:
+    Host Scope
+      → Method / Destructive
+      → Excluded Path
+      → Live Authorization
+        ↓
+Execution:
+    only after all gates pass
+```
+
+## 13.2 Full research workflow
+
+```text
+Intent
+  ↓
+Skill match
+  ↓
+Capability decision
+  ↓
+Scope / RoE
+  ↓
+Typed ToolRequest
+  ↓
+Gateway
+  ↓
+HttpTransport
+  ↓
+CurlToolAdapter
+  ↓
+Physical bytes
+  ↓
+Canonical Evidence
+  ↓
+Truth Oracle
+  ↓
+Candidate / Finding
+  ↓
+Fresh verification
+  ↓
+Independent verification
+  ↓
+PromotionGate
+  ↓
+CONFIRMED
+  ↓
+Bounty eligibility
+  ↓
+Submission package
+  ↓
+Human approval
+  ↓
+Manual submission
+```
+
+## 13.3 Stop conditions
+
+The system must stop for:
+
+```text
+missing live authorization
+out-of-scope host
+disallowed method
+excluded path
+blocked destructive capability
+capability violation
+transport failure
+rate-limit condition
+budget exhaustion
+verification failure
+independent verification failure
+promotion failure
+human approval not granted
+```
+
+## 13.4 Failure semantics
+
+[DECISION]
+
+Do not reinterpret operational failures as security findings.
+
+Examples:
+
+```text
+429 rate limit
+    ≠ vulnerability
+transport failure
+    ≠ defensive success
+blocked request
+    ≠ confirmed authorization bypass
+```
+
+The research loop contains explicit deterministic classifications for transport/rate-limit conditions.
+
+---
+
+## 14. Verified Tests
+
+| Test | Purpose | Behavior protected | Command | Result |
+|---|---|---|---|---|
+| D6 authorization export contract | Required auth types/errors exist | Contract availability | `uv run --group dev pytest -q tests/test_d6_live_canary_negative_contract.py` | PASS |
+| D6 default destructive blocking | DELETE blocked by default | Read-only live safety | Same D6 command | PASS |
+| D6 out-of-scope target | Foreign/forged host blocked | Scope boundary | Same D6 command | PASS |
+| D6 excluded path | Logout/restart-like excluded routes blocked | RoE blacklist | Same D6 command | PASS |
+| D6 valid read-only authorization | Authorized read-only path passes RoE | Valid canary slice | Same D6 command | PASS |
+| D6 authorization mismatch | Wrong auth domain blocked | Authorization binding | Same D6 command | PASS |
+| D6 missing authorization | External live target without auth fails closed | No-auth live path | Same D6 command | PASS |
+| D6 CLI authorization record input | CLI must bind external auth input | Explicit authorization ingestion | Same D6 command | PASS |
+| D6 read-only DELETE exclusion | Standard CLI scope excludes DELETE | Method capability boundary | Same D6 command | PASS |
+| D6 self-grant negative contract | `allow_destructive=true` cannot self-authorize | Anti-self-grant | Same D6 command | PASS |
+| D6 config-example contract | Example authorization config matches loader contract | Golden config shape | Same D6 command | PASS |
+| RoE regression | Preserve error precedence and enforcement | Gate ordering | `uv run --group dev pytest -q tests/test_d6_live_canary_negative_contract.py tests/test_roe_enforcement_gate_contract.py` | 17 passed |
+| Historical monorepo baseline | Broad regression anchor | Recovery baseline | historical user-returned run | Python 248 / Rust 15 / Ruff 0 |
+| Historical Node smoke | Node workspace sanity | Toolchain anchor | historical user-returned run | PASS |
+
+### 14.1 Failure-to-fix registry for current D6
+
+#### Failure: missing live authorization was bypassed
+
+```text
+Symptom:
+external target + authorization_record=None did not raise
+
+Root Cause:
+authorization check was conditional on authorization_record existing
+
+Wrong Approach:
+trust optional authorization object if present
+
+Correct Fix:
+external live execution with missing authorization fails closed
+
+Regression:
+D6 missing-authorization negative test
+```
+
+#### Failure: auth error masked more specific RoE errors
+
+```text
+Symptom:
+destructive/out-of-scope/excluded-path tests failed after adding auth check
+
+Root Cause:
+live authorization check ran too early
+
+Wrong Approach:
+place authorization failure before specialized boundary errors
+
+Correct Fix:
+preserve:
+Host Scope → Method/Destructive → Excluded Path → Live Authorization
+
+Regression:
+focused D6 suite returned 7/7, then later 13/13
+```
+
+#### Failure: self-authored destructive permission
+
+```text
+Symptom:
+standard JSON with allow_destructive=true enabled DELETE
+
+Root Cause:
+untrusted boolean was treated as authoritative destructive approval
+
+Wrong Approach:
+directly map boolean to allowed_methods
+
+Correct Fix:
+raise AuthorizationPrerequisiteError before Scope construction
+
+Regression:
+test_cli_cannot_self_grant_destructive_authorization
 ```
 
 ---
 
-## 20. Recovery Protocol
+## 15. Failure / Pitfall Registry
 
-任何新会话或新 AI 接手后，必须严格按照以下顺序执行：
-1. **读取本文件 (`HANDOFF.md`)**：全面掌握项目身份、最后已知完好状态与不可破坏约束；
-2. **物理验证当前基线**：
-   ```bash
-   REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-   (cd "$REPO_ROOT/python" && uv run pytest -q && uv run ruff check packages tests)
-   (cd "$REPO_ROOT" && cargo test --workspace)
-   ```
-   确认必须输出 `254 passed`、`0 errors`、`14 passed`；
-3. **核准 CURRENT OBJECTIVE 与 NEXT SINGLE ACTION**；
-4. **仅执行单步动作**，严禁跨阶段抢跑或大范围推倒重构。
+### Pitfall 1 — Treating HEAD and worktree as the same state
 
----
+**Problem**
 
-## 21. AI Collaboration Protocol
+HEAD may be correct while the worktree contains uncommitted experiments, migrations, or docs.
 
-- **语言**：沟通与解释默认使用中文；专业技术名词首次出现标注 `中文 (English)`；真实代码、字段与路径保留英文；
-- **单步推进**：一次交互只推进一个闭环的原子动作；
-- **交付介质**：优先交付自寻址 Bash 脚本（`REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"`）与 Here-Doc；
-- **剪贴板零摩擦**：任何需要用户回传战报的命令，末尾必须严格挂载三通剪贴板管道：
-  `<核心命令> 2>&1 | tee /dev/tty | xclip -sel clip`
+**Symptom**
 
----
+A handoff claims a clean version while `git status` shows substantial uncommitted changes.
 
-## 22. Security / Sensitive Data Boundary
+**Root Cause**
 
-- 严禁提交任何真实公网 Token、私钥或密码；
-- 所有测试用例使用本地回环 (`127.0.0.1` / `LocalFixtureServer`) 或虚构脱敏凭据；
-- 敏感凭据在日志与审计流中必须通过 `sanitize()` 物理脱敏（替换为 `<REDACTED>`、`<JWT-REDACTED>`）。
+Provenance was described from conversation memory rather than fresh Git evidence.
 
----
+**Correct Fix**
 
-## 23. Reproducibility Status
+Always distinguish:
 
-> **`FULLY REPRODUCIBLE`**  
-> 核心接口、因果全真值链、状态机、跨语言编译与 269 项自动化回归测试 (Python 254 + Rust 14 + Node 1) 均在本地环境 100% 离线确定性通过。
+```text
+HEAD
+origin/main
+worktree
+untracked
+```
+
+**Prevention**
+
+Every state snapshot must include exact Git evidence.
 
 ---
 
-## 24. Handoff Self-Check
+### Pitfall 2 — Claiming the fail-closed fix is an uncommitted change
 
-- [x] 新 AI 是否清楚当前到底在做什么？（清楚：Phase 0–7 核心全部封版，进行最终全工作区发布验收）
-- [x] 新 AI 是否知道最后一次成功状态？（清楚：Python 254 passed, Rust 14 passed, Node 1 passed, Ruff 0 errors）
-- [x] 新 AI 是否知道最后修改了哪些文件？（清楚：详见 Changed Files 清单）
-- [x] 新 AI 是否知道为什么这么设计？（清楚：详见 ADR Register 与 failure registry）
-- [x] 新 AI 是否知道哪些行为不能破坏？（清楚：详见 Engineering Invariants）
-- [x] 新 AI 是否知道当前唯一下一步？（清楚：详见 NEXT SINGLE ACTION）
-- [x] 新 AI 是否知道当前阶段不能做什么？（清楚：详见 OUT OF SCOPE 与 Do Not Repeat）
-- [x] 新 AI 是否知道如何运行测试？（清楚：详见 Last Known Good State 与 Recovery Protocol）
-- [x] 新 AI 是否知道哪些信息尚未确定？（清楚：详见 Open Issues）
-- [x] 新 AI 是否能够依据文档继续恢复开发？（清楚：详见 Recovery Protocol 7 步法）
+**Problem**
 
+The destructive fail-closed fix was previously described as a worktree modification.
+
+**Root Cause**
+
+The latest Git audit shows it is already committed in HEAD `01a4d36`.
+
+**Correct State**
+
+```text
+fail-closed = in HEAD
+loader relocation = uncommitted worktree
+```
+
+**Prevention**
+
+Use `git show HEAD:<path>` plus `git diff` before assigning provenance.
+
+---
+
+### Pitfall 3 — Silently degrading destructive authorization to read-only
+
+**Problem**
+
+Changing `true` to `false` would hide an attempted unsafe authorization.
+
+**Correct rule**
+
+Reject explicitly.
+
+**Prevention**
+
+Fail closed with an existing authorization-prerequisite error.
+
+---
+
+### Pitfall 4 — Inventing a second approval protocol
+
+**Problem**
+
+Adding `approval_id`, signatures, issuer roles, or second-factor fields without an architecture decision would create an unapproved protocol.
+
+**Correct rule**
+
+Record the requirement as [UNKNOWN] until a formal source defines the trusted representation.
+
+---
+
+### Pitfall 5 — Assuming green focused tests imply full release readiness
+
+**Problem**
+
+Focused D6/RoE green does not prove the entire repository is release-ready.
+
+**Correct interpretation**
+
+Current focused safety contract is green; broader post-change release acceptance remains unverified.
+
+---
+
+## 16. Do Not Repeat
+
+- Do not infer function bodies from compressed/AST skeletons; use the project's source inspection tooling when source is incomplete.
+- Do not assume a CLI flag or JSON bool is an independently trusted authorization source.
+- Do not add a special case for one named target when the contract is general.
+- Do not create a second physical network executor.
+- Do not let report/projection layers become technical truth.
+- Do not bypass `PromotionGate` to create `CONFIRMED`.
+- Do not equate rate limiting or transport errors with vulnerability verdicts.
+- Do not run live external requests without the required authorization and capability boundary.
+- Do not merge aimy execution primitives directly into Axiom's transport layer.
+- Do not use `python -c` for repository work; use `uv` and project scripts.
+- Do not use global/system Python packages; use the project uv workspace.
+- Do not make multiple unrelated code changes in one unverified action.
+- Do not update the handoff with claims that are not supported by current source/test/Git evidence.
+- Do not rewrite or delete existing contract tests to make a change pass.
+
+---
+
+## 17. Invariants
+
+These are engineering invariants that must survive future work.
+
+### 17.1 Security invariants
+
+```text
+No authorization
+    → no external live execution
+
+Out of scope
+    → no physical request
+
+Excluded path
+    → blocked
+
+Disallowed method
+    → blocked
+
+Untrusted allow_destructive=true
+    → rejected before Scope construction
+
+Destructive authorization
+    → requires independently authorized source not yet modeled in current standard JSON
+
+CONFIRMED
+    → only via PromotionGate
+```
+
+### 17.2 Execution invariants
+
+```text
+One physical network path
+    HttpTransport → CurlToolAdapter → curl
+
+No parallel bypass path
+No browser bypass path
+No raw socket bypass path
+```
+
+### 17.3 Truth invariants
+
+```text
+LLM proposal ≠ technical fact
+Finding projection ≠ source of truth
+Report ≠ promotion mechanism
+Graph projection ≠ evidence authority
+Bounty eligibility ≠ technical truth
+```
+
+### 17.4 Verification invariants
+
+```text
+Candidate
+→ Fresh Verification
+→ Independent Verification
+→ PromotionGate
+→ CONFIRMED
+```
+
+### 17.5 Repository invariants
+
+```text
+Production code stays in production directories
+Contract tests stay in test directories
+Temporary experiments stay in tmp/
+Generated reports stay in artifacts/
+Durable architecture docs stay in docs/
+```
+
+---
+
+## 18. Open Issues
+
+### OI-01 — Repository handoff write / provenance cleanup
+
+**Impact**
+
+A new AI can still encounter an inconsistent repository if `HANDOFF.md` remains stale or mixed with unrelated dirty work.
+
+**Current Evidence**
+
+HEAD already contains the D6 fail-closed fix; worktree contains additional uncommitted documentation and loader changes.
+
+**Known**
+
+The correct state is D6 GREEN, but worktree provenance is mixed.
+
+**Unknown**
+
+Whether every current dirty change is intended to remain.
+
+**Next Verification**
+
+Review final diff and install this handoff into the repository root.
+
+---
+
+### OI-02 — Full monorepo regression after current D6 work
+
+**Impact**
+
+Broad release confidence is incomplete.
+
+**Current Evidence**
+
+Historical broad baseline is green; current focused D6/RoE regression is green.
+
+**Known**
+
+```text
+D6 + RoE = 17 passed
+Historical Python = 248 passed
+Historical Rust = 15 passed
+Historical Ruff = 0
+```
+
+**Unknown**
+
+Final current full-monorepo result after all present worktree changes.
+
+**Next Verification**
+
+A separately authorized full regression after repository-state stabilization.
+
+---
+
+### OI-03 — Trusted destructive approval representation
+
+**Impact**
+
+Destructive live capability cannot safely be enabled by standard authorization JSON.
+
+**Current Evidence**
+
+`allow_destructive=true` is currently rejected.
+
+**Known**
+
+ADR semantics require independent higher-level human authorization.
+
+**Unknown**
+
+The exact machine-verifiable artifact/protocol for that independent approval.
+
+**Next Verification**
+
+Formal architecture decision and contract design; do not invent fields ad hoc.
+
+---
+
+### OI-04 — Documentation relocation consistency
+
+**Impact**
+
+The latest Git audit reports deletion under `docs/ai/` and untracked replacement docs under `docs/`.
+
+**Known**
+
+This appears to be documentation relocation/history work.
+
+**Unknown**
+
+Exact intended final path set and whether the relocation has been committed.
+
+**Next Verification**
+
+Fresh Git diff review.
+
+---
+
+### OI-05 — Authorization loader contract placement
+
+**Impact**
+
+The loader is currently in `scope.py` in the worktree, but this is not in HEAD.
+
+**Known**
+
+`run_targeted_audit.py` currently imports the loader.
+
+**Unknown**
+
+Whether the final architecture intends the loader to remain in `scope.py` or to have a separate config-boundary module.
+
+**Next Verification**
+
+Use the existing loader contract test and architecture review; avoid duplicating loaders.
+
+---
+
+### OI-06 — Aimy integration
+
+**Impact**
+
+Research coverage could be expanded, but premature integration could violate Axiom's execution architecture.
+
+**Known**
+
+Aimy analysis found reusable static knowledge and detector ideas.
+
+**Unknown**
+
+Exact future adapter API to be approved.
+
+**Next Verification**
+
+Begin with A0 inventory / A1 static knowledge intake only after the current repository handoff/provenance state is stable.
+
+---
+
+## 19. Environment / Toolchain
+
+| Component | Current known value | Level |
+|---|---|---|
+| OS | Linux Mint 22.3 Cinnamon | [FACT] |
+| Rust | Rust 2024 workspace | [FACT] |
+| Cargo workspace resolver | 3 | [FACT] |
+| Python workspace | uv-based | [FACT] |
+| Python execution rule | use `uv run`; no global/system pip | [DECISION] |
+| Node workspace | pnpm + NodeNext strict TypeScript | [FACT] |
+| React/Tauri | not part of headless mainline | [DECISION] |
+| Pi Agent | current orchestration/executor environment | [FACT] |
+| Local model | local 38B-class LLM referenced by current collaboration context | [FACT] |
+| Exact local model name/version | UNKNOWN | [UNKNOWN] |
+| Network credentials | not stored in this document | [DECISION] |
+| External live authorization | not embedded here | [DECISION] |
+| Environment variables | UNKNOWN unless supplied by executor | [UNKNOWN] |
+| Reproducible data snapshot | UNKNOWN | [UNKNOWN] |
+
+### 19.1 Canonical test/tool commands
+
+Python focused:
+
+```bash
+uv run --group dev pytest -q \
+  tests/test_d6_live_canary_negative_contract.py
+```
+
+D6 + RoE:
+
+```bash
+uv run --group dev pytest -q \
+  tests/test_d6_live_canary_negative_contract.py \
+  tests/test_roe_enforcement_gate_contract.py
+```
+
+Historical Rust baseline:
+
+```bash
+cargo test --workspace
+```
+
+Historical Python baseline:
+
+```bash
+uv run --project python pytest
+```
+
+Use exact project paths and do not substitute global Python.
+
+---
+
+## 20. Roadmap
+
+Roadmap is intentionally separate from `CURRENT OBJECTIVE`.
+
+### Phase A — Repository state / handoff stabilization
+
+[TODO]
+
+```text
+CURRENT OBJECTIVE
+    ↓
+finalize HANDOFF + provenance
+    ↓
+cleanly identify current code/document state
+```
+
+### Phase B — Aimy A0 Inventory
+
+[TODO]
+
+Inventory aimy's source, detectors, data structures, and transport assumptions without copying the execution architecture.
+
+### Phase C — Aimy A1 Knowledge intake
+
+[TODO]
+
+Candidate static knowledge:
+
+```text
+payload corpora
+WAF signatures
+SQLi payload families
+JWT families
+SSRF signatures
+parameter classification patterns
+semantic-diff heuristics
+```
+
+Target architecture:
+
+```text
+Aimy knowledge
+    ↓
+Axiom Knowledge Layer
+    ↓
+Typed Operator Registry
+    ↓
+Research Planner
+    ↓
+ToolRequest
+    ↓
+Capability Gate
+    ↓
+RoE
+    ↓
+HttpTransport / Curl
+    ↓
+Evidence / Oracle / Verification
+```
+
+### Phase D — Typed research operators
+
+[TODO]
+
+Convert research ideas into typed, bounded operators that output hypotheses or transformations rather than truth.
+
+### Phase E — Fixture validation
+
+[TODO]
+
+Run new aimy-derived capabilities against local deterministic fixtures before any live path.
+
+### Phase F — Authorized live canary
+
+[TODO]
+
+Only after:
+
+```text
+authorization
++ capability boundary
++ RoE
++ evidence
++ verification
++ promotion
+```
+
+are re-certified.
+
+### Aimy priority guidance
+
+[DERIVED]
+
+Likely high-value reusable areas:
+
+```text
+P0:
+static payload/WAF knowledge
+semantic diff
+second-order patterns
+dual-principal IDOR reasoning
+
+P1:
+SQLi heuristics / DBMS hints
+JWT families
+parameter classification
+
+P2:
+SSRF
+race/TOCTOU redesign
+attack-graph chaining
+browser-dependent XSS verification
+```
+
+### Explicitly rejected aimy imports
+
+[DECISION]
+
+Do not port directly:
+
+```text
+requests.Session network execution
+raw socket OOB listener
+ThreadPoolExecutor as Axiom transport
+verify_ssl=False defaults
+weaponization / reverse shell / auto-pwn
+automatic target expansion
+automatic method expansion
+Playwright network path
+length-difference IDOR judgment
+direct confidence-score promotion
+```
+
+---
+
+## 21. Recovery Protocol
+
+A newly assigned AI must follow this exact sequence.
+
+### Step 1 — Read this handoff
+
+Do not begin coding.
+
+### Step 2 — Read the actual source
+
+At minimum:
+
+```text
+python/packages/core/src/axiom/brain/scope.py
+python/scripts/run_targeted_audit.py
+python/tests/test_d6_live_canary_negative_contract.py
+python/tests/test_roe_enforcement_gate_contract.py
+python/packages/core/src/axiom/tools/transport.py
+python/packages/core/src/axiom/tools/curl_adapter.py
+python/packages/core/src/axiom/gates/verification.py
+```
+
+### Step 3 — Read the governing documentation
+
+At minimum:
+
+```text
+docs/adr/0007-live-canary-boundary.md
+docs/ai/AXIOM-ROADMAP.md      # if this path still exists after relocation
+docs/ai/AXIOM-ARCHITECTURE-DECISIONS.md  # if this path still exists
+```
+
+Use the current actual paths from Git/source evidence.
+
+### Step 4 — Verify Git state
+
+Check:
+
+```text
+git rev-parse HEAD
+git branch --show-current
+git rev-parse origin/main
+git status --short
+git diff --check
+```
+
+Do not assume a previous worktree description is still true.
+
+### Step 5 — Re-run the Last Known Good focused test
+
+```bash
+uv run --group dev pytest -q \
+  tests/test_d6_live_canary_negative_contract.py \
+  tests/test_roe_enforcement_gate_contract.py
+```
+
+### Step 6 — Compare source to this handoff
+
+If source/test behavior differs:
+
+```text
+do not guess
+record the conflict
+prefer latest executable evidence
+update the handoff only after verification
+```
+
+### Step 7 — Restore CURRENT OBJECTIVE
+
+```text
+repository handoff / provenance stabilization
+```
+
+Do not jump to aimy or live scanning merely because they appear on the roadmap.
+
+### Step 8 — Execute only NEXT SINGLE ACTION
+
+One atomic action per interaction.
+
+---
+
+## 22. AI Collaboration Protocol
+
+### 22.1 Human/AI division of labor
+
+```text
+ChatGPT / planning AI
+    = planner / architect / researcher / verifier of evidence supplied by executor
+
+Pi Agent / local runtime
+    = actual command executor / source editor / test runner
+```
+
+This chat environment does not have direct write/Bash access to the user's repository.
+
+Therefore:
+
+```text
+Never claim a repository write or command succeeded
+unless the executor returns the actual result.
+```
+
+### 22.2 Working style
+
+[DECISION]
+
+- Chinese preferred for coordination.
+- One atomic logical action per interaction.
+- Red → Green → Focused Regression.
+- Read source before modifying behavior.
+- Return complete stdout/stderr.
+- No guessing from filenames or compressed skeletons.
+- No broad refactor during focused fixes.
+- Preserve evidence provenance.
+
+### 22.3 Default AI output format
+
+A newly assigned AI should respond in this shape:
+
+```text
+# 1. 当前目标
+
+# 2. 黄金标准出处溯源
+
+# 3. 原理与解说
+
+# 4. 执行内容
+
+## 反馈要求
+```
+
+The execution section should contain only the next logical action.
+
+### 22.4 Python rules
+
+```text
+Use:
+    uv run ...
+
+Do not use:
+    global pip
+    system Python
+    python -c
+```
+
+For non-trivial temporary scripts:
+
+```text
+tmp/<descriptive-name>.py
+```
+
+### 22.5 Test rules
+
+Do not delete or weaken an existing contract merely to make new code green.
+
+A passing test is retained as behavior evidence.
+
+### 22.6 Source archaeology rule
+
+If source is compressed/AST-only/partial:
+
+```text
+use project source inspection tooling
+do not infer missing function bodies
+```
+
+---
+
+## 23. Security / Sensitive Data Boundary
+
+This handoff must never contain:
+
+```text
+real tokens
+passwords
+private keys
+cookies
+auth headers
+session secrets
+unnecessary personal data
+unnecessary live target identifiers
+```
+
+Use:
+
+```text
+redacted
+fixture
+localhost
+mock
+environment variable
+placeholder
+```
+
+### Current authorization handling
+
+A live authorization record should be supplied to the executor as a controlled artifact.
+
+The handoff documents only the schema shape and behavior.
+
+It does not embed a real authorization document.
+
+### Destructive authorization
+
+The current safety rule is:
+
+```text
+standard authorization JSON
+    ≠
+independently trusted destructive approval
+```
+
+Therefore:
+
+```text
+allow_destructive=true
+    → reject
+```
+
+until a separately defined trusted authorization source exists.
+
+---
+
+## 24. Reproducibility Status
+
+# CONDITIONALLY REPRODUCIBLE
+
+### Why not FULLY REPRODUCIBLE
+
+[FACT]
+
+The current state is reproducible for the focused safety contract:
+
+```text
+D6 + RoE = 17 passed
+```
+
+and the destructive fail-closed code is identified in HEAD `01a4d36`.
+
+However:
+
+- the worktree is dirty;
+- documentation relocation/deletion work is mixed into the tree;
+- the authorization loader has uncommitted changes;
+- the latest full monorepo regression after all present changes has not been re-certified;
+- the exact final state of relocated docs is not fully enumerated in the latest audit;
+- external live authorization is intentionally not embedded.
+
+### What is reproducible now
+
+```text
+D6 authorization negative contract
+D6 read-only canary behavior
+RoE enforcement
+destructive self-grant rejection
+HEAD provenance relationship
+```
+
+### What is not yet certified
+
+```text
+final clean worktree
+full monorepo post-change regression
+trusted destructive approval protocol
+live production execution
+completed aimy integration
+```
+
+---
+
+## 25. Handoff Self-Check
+
+The following checklist must be answerable by a new AI.
+
+```text
+[x] 一个新 AI 是否知道当前到底在做什么？
+    YES — D6/RoE safety is GREEN; current work is repository handoff/provenance stabilization.
+
+[x] 一个新 AI 是否知道最后一次成功状态？
+    YES — D6 13 passed; D6 + RoE 17 passed.
+
+[x] 一个新 AI 是否知道最后修改了哪些文件？
+    YES — tracked/untracked worktree changes are listed, with provenance caveats.
+
+[x] 一个新 AI 是否知道为什么这么设计？
+    YES — architecture decisions and anti-self-grant rationale are recorded.
+
+[x] 一个新 AI 是否知道哪些行为不能破坏？
+    YES — invariants cover authorization, transport, truth, verification, and repository boundaries.
+
+[x] 一个新 AI 是否知道当前唯一下一步？
+    YES — reconcile/install final HANDOFF against the dirty worktree.
+
+[x] 一个新 AI 是否知道当前阶段不能做什么？
+    YES — Out of Scope explicitly prohibits aimy integration/live scan/transport refactor/etc.
+
+[x] 一个新 AI 是否知道如何运行测试？
+    YES — canonical uv/Cargo commands are recorded.
+
+[x] 一个新 AI 是否知道哪些信息尚未确定？
+    YES — explicit [UNKNOWN] sections exist.
+
+[x] 一个新 AI 是否能够在源码缺失部分情况下依据文档继续恢复？
+    YES — the durable architecture, state machine, contracts, test anchors, and recovery protocol are recorded.
+```
+
+### Final state capsule
+
+```text
+PROJECT:
+    Axiom
+
+CURRENT BRANCH:
+    main
+
+CURRENT HEAD:
+    01a4d361b6c390936a17d14c14085c946b7da544
+
+ORIGIN/MAIN:
+    488ac16e4960807de62773187a30030dd4f49986
+
+WORKTREE:
+    DIRTY
+
+D6:
+    GREEN
+
+D6 TEST:
+    13 passed / 0 failed
+
+D6 + RoE:
+    17 passed / 0 failed
+
+DESTRUCTIVE SELF-GRANT:
+    BLOCKED
+
+DELETE-ENABLED SCOPE FROM STANDARD JSON:
+    NOT CREATED
+
+CURRENT OBJECTIVE:
+    HANDOFF / provenance stabilization
+
+NEXT SINGLE ACTION:
+    reconcile final HANDOFF with current dirty worktree
+
+AIMY:
+    RESEARCHED, NOT INTEGRATED
+
+LIVE EXTERNAL SCANNING:
+    NOT CURRENTLY AUTHORIZED BY THIS HANDOFF
+
+REPRODUCIBILITY:
+    CONDITIONALLY REPRODUCIBLE
+```
+
+---
+
+## Authority and precedence reminder
+
+When a future AI sees conflicting information:
+
+```text
+1. Direct production source and current test output
+2. Frozen architecture / ADR
+3. Certified phase evidence
+4. Roadmap
+5. HANDOFF
+6. Model interpretation
+```
+
+Conflict handling:
+
+```text
+HANDOFF vs source
+    → prefer source
+
+HANDOFF vs latest test
+    → inspect latest test and source
+
+Current source vs old roadmap
+    → prefer current source, record divergence
+
+Unknown information
+    → mark UNKNOWN
+
+Do not guess
+Do not silently reconcile
+Do not rewrite history
+```
+
+**This document is a state snapshot, not permission to broaden scope.**

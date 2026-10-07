@@ -28,6 +28,7 @@ from axiom.brain.scope import (  # noqa: F401
     AuthorizationPrerequisiteError,
     CanaryAuthorizationRecord,
     ResearchScope,
+    load_authorization_record,
 )
 from axiom.brain.research_loop import ResearchLoopConfig, ResearchLoopContext, run_research_loop
 from axiom.findings.models import (
@@ -60,48 +61,6 @@ from axiom.verifier.fresh_verifier import (
     PoCSpecification,
     PoCType,
 )
-
-
-def load_authorization_record(path: Optional[Path]) -> Optional[CanaryAuthorizationRecord]:
-    """从 --authorization-record 指向的 JSON 文件读取法定授权凭证。
-
-    - 路径为 None 时返回 None (外部目标由 RoEEnforcementGate 保持 Fail-Closed)。
-    - JSON 顶层必须为 object；必填字段缺失或 JSON 非法时立即失败。
-    - 不吞异常、不把非法 JSON 转成默认授权、不伪造默认/example 记录继续执行。
-    - engagement_type / allow_destructive / notes 缺失时保持 CanaryAuthorizationRecord 默认值。
-    """
-    if path is None:
-        return None
-    raw_text = path.read_text(encoding="utf-8")
-    data = json.loads(raw_text)
-    if not isinstance(data, dict):
-        raise ValueError(
-            f"Authorization record JSON at '{path}' must be a top-level object, "
-            f"got {type(data).__name__}"
-        )
-    required = [
-        "authorization_id",
-        "target_domain",
-        "authorized_by",
-        "authorized_at",
-        "valid_until",
-    ]
-    missing = [key for key in required if key not in data]
-    if missing:
-        raise ValueError(
-            f"Authorization record JSON at '{path}' missing required field(s): "
-            f"{', '.join(missing)}"
-        )
-    return CanaryAuthorizationRecord(
-        authorization_id=data["authorization_id"],
-        target_domain=data["target_domain"],
-        authorized_by=data["authorized_by"],
-        authorized_at=data["authorized_at"],
-        valid_until=data["valid_until"],
-        engagement_type=data.get("engagement_type", "READ_ONLY_CANARY"),
-        allow_destructive=data.get("allow_destructive", False),
-        notes=data.get("notes", ""),
-    )
 
 
 def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:

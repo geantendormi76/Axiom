@@ -475,3 +475,79 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
                 self.assertEqual(rec.authorized_by, "self-asserted-user")
             finally:
                 _rtl.ResearchScope = orig
+
+    def test_config_example_canary_authorization_contract(self) -> None:
+        """【AUTH-TEMPLATE-1 契约】configs/examples/authorized_canary.example.json
+        必须被 --authorization-record 直接消费：load_authorization_record(Path(...))
+        返回真实 CanaryAuthorizationRecord，5 必填字段均有值，engagement_type 与
+        allow_destructive 符合只读金丝雀模板语义，且对应的生产只读 Scope 排除 DELETE。
+
+        直接读取仓库中的 configs/examples/authorized_canary.example.json，
+        不复制 tempfile 副本，不硬编码宿主机绝对路径。
+        """
+        import sys as _sys
+        from pathlib import Path as _Path
+
+        scripts_dir = _Path(__file__).resolve().parents[1] / "scripts"
+        if str(scripts_dir) not in _sys.path:
+            _sys.path.insert(0, str(scripts_dir))
+        import run_targeted_audit as _rtl
+        from axiom.brain.scope import CanaryAuthorizationRecord
+        from axiom.brain.scope import ResearchScope as _RealScope
+
+        example_file = (
+            _Path(__file__).resolve().parents[2] / "configs" / "examples"
+            / "authorized_canary.example.json"
+        )
+        self.assertTrue(
+            example_file.is_file(),
+            f"configs/examples/authorized_canary.example.json 必须存在以供 --authorization-record 消费: {example_file}",
+        )
+
+        record = _rtl.load_authorization_record(example_file)
+
+        # 1) 返回类型确为 CanaryAuthorizationRecord（非 str/dict/Path）
+        self.assertIsInstance(record, CanaryAuthorizationRecord)
+        self.assertNotIsInstance(record, (str, dict, _Path))
+
+        # 2) 5 个必填字段均有值
+        for field_name in (
+            "authorization_id",
+            "target_domain",
+            "authorized_by",
+            "authorized_at",
+            "valid_until",
+        ):
+            value = getattr(record, field_name)
+            self.assertTrue(
+                value,
+                f"示例授权契约必填字段 '{field_name}' 必须有值 (got {value!r})",
+            )
+            self.assertIsInstance(value, str)
+
+        # 3) engagement_type 符合只读金丝雀模板语义
+        self.assertEqual(record.engagement_type, "READ_ONLY_CANARY")
+
+        # 4) allow_destructive 为 False
+        self.assertFalse(record.allow_destructive)
+
+        # 5) notes 存在且为字符串
+        self.assertIsInstance(record.notes, str)
+
+        # 6) is_valid_for(record.target_domain) 为真
+        self.assertTrue(
+            record.is_valid_for(record.target_domain),
+            "授权契约 must cover its own target_domain",
+        )
+
+        # 7) 使用该 target_domain 构造生产只读 Scope 时，DELETE 不得在 allowed_methods 中
+        scope = _RealScope(
+            target_domain=record.target_domain,
+            allowed_methods=["GET", "POST", "PUT"],
+            authorization_record=record,
+        )
+        self.assertNotIn(
+            "DELETE",
+            scope.allowed_methods,
+            "只读金丝雀模板构造的生产 scope.allowed_methods 不得包含 DELETE",
+        )
