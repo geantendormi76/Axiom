@@ -15,24 +15,23 @@ Aimy ``tools.xss_detector.check`` 的高保真迁移。检测算法是纯逻辑
   * ``tools.http_client.build_url`` -> 本地 ``build_url`` (等价实现)
   * ``tools.xss_browser_verify`` -> HAS_BROWSER_VERIFY=False (无浏览器验证)
   * ``tools.log_utils.get_logger`` -> ``axiom.utils.logging.get_logger``
-  * ``tools.settings.settings.verify_ssl`` -> 仅建默认 sess 时取 False
+  * ``tools.payload_engine.generate`` -> ``generate_xss`` (see below)
+  * ``tools.settings.settings.verify_ssl`` -> 已移除 (原仅用于默认 sess, A4-02-D
+    删除真实网络 fallback, 不再读取)
 
 不变量: detection rule / matcher 条件 / 阈值 / 排序 / 默认参数 / 异常语义
 全部保持不变; 不引入新 heuristic, 不引入新 false-positive 规则。
 """
 from __future__ import annotations
 
-import re
-from typing import Optional
-
-try:  # requests 为可选依赖: Axiom 通过注入的 sess 传输层出网, 不裸用 requests
-    import requests
-except ImportError:  # pragma: no cover - requests unavailable
-    requests = None
-
 
 class _NoOpSession:
-    """Minimal placeholder used only when sess is None and requests is absent."""
+    """Fail-closed transport used only when no sess (HttpTransport) is injected.
+
+    Raises on .get/.post so a missing transport fails loud instead of opening a
+    socket. Axiom egress is 100% via the injected canonical transport seam;
+    this module never imports/uses `requests` directly.
+    """
 
     verify = False
 

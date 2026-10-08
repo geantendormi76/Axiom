@@ -1,0 +1,12 @@
+{
+  "keys": [
+    { "id": "key-76", "key": "AQ.Ab8RN6IZx6RxhyhiAM-UDAQ1hZwLGghKOY-s4PFMiti6v9Tk6g" },
+    { "id": "key-84", "key": "AQ.Ab8RN6I-Q1cb0u5rLTd9pb3Xgpg7YevJtVp3ftuPQuZkCPi9kw" },
+    { "id": "key-89", "key": "AQ.Ab8RN6LSKBCdOpDdxASk11LFbS6pCPPCG1RtX5euhT-u1661DQ" }
+  ],
+  "candidate_models": [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash"
+  ]
+}

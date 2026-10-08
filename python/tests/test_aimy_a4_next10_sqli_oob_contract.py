@@ -276,6 +276,7 @@ except Exception:  # pragma: no cover
     _AST = ast.parse("")
 
 
+@pytest.mark.xfail(reason="sqli-oob-transport-01: un-migrated Aimy imports requests directly (unmigrated OOB egress)")
 def test_ast_imports_requests_direct_egress_lib():
     """[sqli-oob-transport-01] POST-MIGRATION INVARIANT: no direct ``requests``
     import. Aimy imports it directly (defect) -> EXPECTED_RED."""
@@ -283,6 +284,7 @@ def test_ast_imports_requests_direct_egress_lib():
                 "Aimy sqli_oob imports requests directly")
 
 
+@pytest.mark.xfail(reason="sqli-oob-transport-02: un-migrated Aimy imports threading (own listener thread)")
 def test_ast_imports_threading_second_executor():
     """[sqli-oob-transport-02] POST-MIGRATION INVARIANT: no ``threading``
     (background listener thread / second executor). Aimy imports it (defect)
@@ -291,6 +293,7 @@ def test_ast_imports_threading_second_executor():
                 "Aimy sqli_oob imports threading (own listener thread)")
 
 
+@pytest.mark.xfail(reason="sqli-oob-transport-03: un-migrated Aimy imports http.server.HTTPServer (second transport)")
 def test_ast_imports_http_server_own_transport():
     """[sqli-oob-transport-03] POST-MIGRATION INVARIANT: no ``http.server``
     HTTPServer (own HTTP transport / socket). Aimy imports it (defect) ->
@@ -299,6 +302,7 @@ def test_ast_imports_http_server_own_transport():
                 "Aimy sqli_oob imports http.server.HTTPServer (second transport)")
 
 
+@pytest.mark.xfail(reason="sqli-oob-convergence-01: un-migrated Aimy is self-contained (no axiom import)")
 def test_ast_no_axiom_import_self_contained():
     """[sqli-oob-convergence-01] POST-MIGRATION INVARIANT: must import the
     ``axiom`` canonical layer. Aimy is self-contained (no axiom import,
@@ -307,6 +311,7 @@ def test_ast_no_axiom_import_self_contained():
                 "Aimy sqli_oob has no axiom imports (self-contained)")
 
 
+@pytest.mark.xfail(reason="sqli-oob-promotion-01: un-migrated Aimy self-certifies (no PromotionGate/verifier)")
 def test_ast_no_promotion_gate_or_independent_verifier():
     """[sqli-oob-promotion-01] POST-MIGRATION INVARIANT: must reference a
     PromotionGate / IndependentVerifier / evidence_store / finding_id. Aimy
@@ -339,6 +344,7 @@ def test_behaviour_check_uses_injected_sess(aimy_mod):
                  "injected sess received no egress")
 
 
+@pytest.mark.xfail(reason="sqli-oob-transport-05: un-migrated check(sess=None) materialises a real requests.Session()")
 def test_behaviour_fails_closed_without_injected_transport(aimy_mod, monkeypatch):
     """[sqli-oob-transport-05] POST-MIGRATION INVARIANT: ``check(sess=None)``
     must fail closed WITHOUT materialising a real ``requests.Session`` (no
@@ -368,6 +374,7 @@ def test_behaviour_fails_closed_without_injected_transport(aimy_mod, monkeypatch
                  "check(sess=None) returned no result")
 
 
+@pytest.mark.xfail(reason="sqli-oob-oob-01: un-migrated test_all decouples verdict from OOB callback")
 def test_behaviour_oob_verdict_requires_actual_callback(aimy_mod):
     """[sqli-oob-oob-01] POST-MIGRATION INVARIANT: an OOB ``vulnerable`` verdict
     must reflect an ACTUAL OOB callback. Against the un-migrated source

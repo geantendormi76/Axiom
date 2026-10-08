@@ -117,6 +117,49 @@ _TARGETS = {
         },
         "AIMY-A4-NEXT10-SQLI-OOB-RED-RESULTS.txt",
     ),
+    "test_aimy_a4_next14_sqli_oob_migration.py": (
+        # post-migration GREEN run: every clause passes after the production
+        # migration of the Aimy sqli_oob non-OOB core into
+        # axiom.oracle.detectors.sqli_oob. The RED set is only consulted when a
+        # clause FAILS (pre-migration the destination is absent). A clean GREEN
+        # run exits 0.
+        {
+            "test_canonical_destination_module_exists",
+            "test_canonical_entrypoint_symbol_exists",
+            "test_canonical_entrypoint_signature_is_injectable_sess",
+            "test_frozen_oob_payload_catalog_exists",
+            "test_ast_no_requests_session_fallback",
+            "test_ast_no_requests_network_egress",
+            "test_ast_no_raw_socket_network",
+            "test_ast_no_subprocess",
+            "test_ast_no_second_transport_or_oob_thread",
+            "test_ast_no_http_server_own_transport",
+            "test_ast_no_oob_listener_own_lifecycle",
+            "test_ast_no_callback_receiver",
+            "test_ast_no_direct_confirmed_write",
+            "test_ast_no_promotiongate",
+            "test_ast_no_second_state_machine",
+            "test_transport_uses_canonical_egress",
+            "test_transport_absent_fails_closed_without_network",
+            "test_transport_no_requests_session_created",
+            "test_transport_no_socket",
+            "test_transport_no_subprocess",
+            "test_transport_no_oob_thread",
+            "test_transport_no_http_server",
+            "test_transport_no_second_transport",
+            "test_transport_no_direct_evidence_write",
+            "test_transport_no_direct_confirmed_write",
+            "test_transport_no_promotiongate_call",
+            "test_transport_no_direct_verdict_write",
+            "test_oob_payload_catalog_is_pure_data",
+            "test_test_all_produces_research_signal",
+            "test_test_xp_cmdshell_produces_research_signal",
+            "test_build_url_injects_param",
+            "test_oob_build_url_appends_param",
+            "test_result_is_research_signal_not_confirmed",
+        },
+        "AIMY-A4-NEXT14-SQLI-OOB-MIGRATION-RED-RESULTS.txt",
+    ),
 }
 
 # outcome per (basename, test-name)
