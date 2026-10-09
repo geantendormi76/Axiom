@@ -2,6 +2,10 @@
 name: cmdi-command-injection
 description: >-
   Command injection playbook. Use when user input may reach shell commands, process execution, converters, import pipelines, or blind out-of-band command sinks.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: command_injection
 ---
 
 # SKILL: OS Command Injection — Expert Attack Playbook

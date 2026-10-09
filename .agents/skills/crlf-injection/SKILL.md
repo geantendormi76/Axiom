@@ -2,6 +2,10 @@
 name: crlf-injection
 description: >-
   CRLF injection playbook. Use when user input reaches HTTP response headers, Location redirects, Set-Cookie values, or log files where carriage-return/line-feed characters can split or inject content.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: crlf
 ---
 
 # SKILL: CRLF Injection — Expert Attack Playbook

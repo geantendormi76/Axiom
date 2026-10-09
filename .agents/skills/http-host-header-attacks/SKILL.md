@@ -5,6 +5,10 @@ description: >-
   trusts the Host header for generating URLs, routing requests, or access control
   — enabling password reset poisoning, web cache poisoning, SSRF via routing,
   and virtual host bypass.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: host_header
 ---
 
 # SKILL: HTTP Host Header Attacks — Injection & Routing Abuse

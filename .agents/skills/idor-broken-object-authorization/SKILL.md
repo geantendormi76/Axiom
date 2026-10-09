@@ -2,6 +2,10 @@
 name: idor-broken-object-authorization
 description: >-
   IDOR and broken object authorization testing playbook. Use when requests expose object identifiers, tenant boundaries, writable fields, or missing object-level authorization checks.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: idor
 ---
 
 # SKILL: IDOR / Broken Object Level Authorization — Expert Attack Playbook

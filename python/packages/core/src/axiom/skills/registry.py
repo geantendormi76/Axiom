@@ -2,6 +2,7 @@
 """
 Invar 技能注册与解析加载中枢 (Canonical Skill Registry & Parser)
 全面支持 Pi Agent Skills 规范: 自动扫描 SKILL.md 及 .agents/skills/ 目录。
+支持标准 YAML 单行字符串、列表、嵌套 metadata 字典以及 >- / | 块标量多行文本。
 """
 
 from pathlib import Path
@@ -36,7 +37,7 @@ class SkillRegistry:
     def load_from_text(cls, text: str, source_path: Optional[str] = None) -> SkillDefinition:
         """
         从单份 Markdown 文本中提取 Agent Skills 规范 Frontmatter 与 SOP 正文
-        采用纯标准库鲁棒分层行解析，支持 metadata 嵌套块
+        采用纯标准库鲁棒分层行解析，支持 metadata 嵌套块与 >- / | 块标量多行文本
         """
         clean_text = text.strip()
         if not clean_text.startswith("---"):
@@ -52,6 +53,9 @@ class SkillRegistry:
         meta_dict: Dict[str, Any] = {}
         nested_metadata: Dict[str, Any] = {}
         current_section = None
+        current_scalar_key: Optional[str] = None
+        scalar_mode: Optional[str] = None
+        scalar_lines: List[str] = []
 
         def _clean_val(val_str: str) -> Any:
             v = val_str.strip().strip("'\"")
@@ -63,10 +67,30 @@ class SkillRegistry:
                 return False
             return v
 
+        def _flush_scalar() -> None:
+            nonlocal current_scalar_key, scalar_mode, scalar_lines
+            if current_scalar_key is not None:
+                if scalar_mode in (">", ">-", ">+"):
+                    val = " ".join(line.strip() for line in scalar_lines if line.strip())
+                else:  # "|", "|-", "|+"
+                    val = "\n".join(scalar_lines).rstrip()
+                meta_dict[current_scalar_key] = _clean_val(val)
+                current_scalar_key = None
+                scalar_mode = None
+                scalar_lines = []
+
         for raw_line in frontmatter_raw.splitlines():
             line = raw_line.rstrip()
             if not line or line.strip().startswith("#"):
                 continue
+
+            # 处理多行标量 (如 description: >- 或 description: |)
+            if current_scalar_key is not None:
+                if line.startswith("  ") or line.startswith("\t"):
+                    scalar_lines.append(line.strip())
+                    continue
+                else:
+                    _flush_scalar()
 
             # 检测缩进子段 (如 metadata: 下的嵌套行)
             if line.startswith("  ") or line.startswith("\t"):
@@ -80,11 +104,18 @@ class SkillRegistry:
                 k, v = line.split(":", 1)
                 k_clean = k.strip()
                 v_clean = v.strip()
-                if not v_clean and k_clean == "metadata":
+                if v_clean in (">", ">-", ">+", "|", "|-", "|+"):
+                    current_section = None
+                    current_scalar_key = k_clean
+                    scalar_mode = v_clean
+                    scalar_lines = []
+                elif not v_clean and k_clean == "metadata":
                     current_section = "metadata"
                 else:
                     current_section = None
                     meta_dict[k_clean] = _clean_val(v_clean)
+
+        _flush_scalar()
 
         # 官方必须字段校验 (name, description)
         if "name" not in meta_dict:

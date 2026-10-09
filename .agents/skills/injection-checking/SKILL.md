@@ -4,6 +4,10 @@ description: >-
   Entry P1 category router for injection testing. Use when routing between XSS,
   SQLi, SSRF, XXE, SSTI, command injection, and NoSQL injection workflows based
   on how attacker-controlled input is consumed.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: injection
 ---
 
 # Injection Testing Router

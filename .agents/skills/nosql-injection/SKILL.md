@@ -2,6 +2,10 @@
 name: nosql-injection
 description: >-
   NoSQL injection playbook. Use when MongoDB-style operators, JSON query objects, flexible search filters, or backend query DSLs may allow data or logic abuse.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: nosql
 ---
 
 # SKILL: NoSQL Injection — Expert Attack Playbook

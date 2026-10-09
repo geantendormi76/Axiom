@@ -2,6 +2,10 @@
 name: csv-formula-injection
 description: >-
   CSV/spreadsheet formula injection (DDE, Excel/LibreOffice, Google Sheets IMPORT*). Use when exports, imports, or user fields feed spreadsheets or reporting tools.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: web
+  attack_class: csv_injection
 ---
 
 # SKILL: CSV Formula Injection

@@ -4,6 +4,10 @@ description: >-
   Advanced Content Security Policy bypass techniques. Use when XSS or data
   exfiltration is blocked by CSP and you need to find policy weaknesses, trusted
   endpoint abuse, nonce leakage, or exfiltration channels that CSP cannot block.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: web
+  attack_class: csp_bypass
 ---
 
 # SKILL: CSP Bypass — Advanced Techniques

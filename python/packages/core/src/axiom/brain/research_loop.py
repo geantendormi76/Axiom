@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 import json
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, TYPE_CHECKING
 from urllib.parse import urlparse
 
 from axiom.brain.loop_types import (
@@ -39,7 +39,9 @@ from axiom.oracle.transform import (
     TransformationFamilyRegistry,
     TransformationVariant,
 )
-from axiom.tools.transport import HttpTransport
+
+if TYPE_CHECKING:
+    from axiom.tools.transport import HttpTransport
 
 
 @dataclass

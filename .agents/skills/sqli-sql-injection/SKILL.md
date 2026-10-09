@@ -2,6 +2,10 @@
 name: sqli-sql-injection
 description: >-
   SQL injection playbook. Use when input reaches SQL queries, authentication logic, sorting, filtering, reporting, or DB-specific blind and out-of-band execution paths.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: sqli
 ---
 
 # SKILL: SQL Injection — Expert Attack Playbook

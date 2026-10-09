@@ -2,6 +2,10 @@
 name: path-traversal-lfi
 description: >-
   Path traversal and LFI playbook. Use when file paths, download endpoints, include operations, archive extraction, or wrapper behavior may expose filesystem control.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: lfi
 ---
 
 # SKILL: Path Traversal / Local File Inclusion (LFI) — Expert Attack Playbook

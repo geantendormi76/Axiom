@@ -2,6 +2,10 @@
 name: business-logic-vulnerabilities
 description: >-
   Business logic vulnerability playbook. Use when reasoning about workflows, race conditions, price manipulation, coupon abuse, state machines, and multi-step authorization gaps.
+allowed-tools: [curl, ffuf]
+metadata:
+  surface: api
+  attack_class: business_logic
 ---
 
 # SKILL: Business Logic Vulnerabilities — Expert Attack Playbook
