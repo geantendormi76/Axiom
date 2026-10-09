@@ -5,20 +5,19 @@ Axiom 确定性 HTTP 传输层门面 (Canonical HttpTransport Façade)
 所有实际网络发包 100% 委托由底层 Tool Gateway (CurlToolAdapter) 驱动，
 杜绝任何平行执行路径或裸 subprocess/requests 发包。
 """
-from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
+from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from axiom.brain.scope import ResearchScope
 from axiom.tools.contracts import (
+    CapabilityEnforcementGate,
     HttpSendSpec,
     ToolExecutionPolicy,
     ToolRequest,
     ToolType,
-    CapabilityEnforcementGate,
 )
 from axiom.tools.curl_adapter import CurlToolAdapter
 
@@ -57,7 +56,7 @@ class HttpTransport:
         self,
         method: str,
         url: str,
-        payload: Optional[Any] = None,
+        payload: Any = None,
         headers: Optional[Dict[str, str]] = None,
         timeout: Optional[int] = None,
     ) -> TransportResponse:
@@ -74,7 +73,7 @@ class HttpTransport:
             allowed = getattr(self.skill_context, "allowed_tools", None)
             name = getattr(self.skill_context, "name", None)
             CapabilityEnforcementGate.assert_tool_allowed(
-                tool_type=ToolType.CURL,
+                ToolType.CURL,
                 allowed_tools=allowed,
                 skill_name=name,
             )
@@ -84,31 +83,32 @@ class HttpTransport:
         eff_url = url.strip()
         payload_bytes: Optional[bytes] = None
 
-        if payload is not None:
-            if normalized_method in self.JSON_METHODS:
-                if isinstance(payload, bytes):
-                    payload_bytes = payload
-                elif isinstance(payload, str):
-                    payload_bytes = payload.encode("utf-8")
-                else:
-                    payload_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                if "content-type" not in {k.lower() for k in eff_headers}:
-                    eff_headers["Content-Type"] = "application/json"
+        if normalized_method in self.JSON_METHODS and payload is not None:
+            if isinstance(payload, bytes):
+                payload_bytes = payload
+            elif isinstance(payload, str):
+                payload_bytes = payload.encode("utf-8")
             else:
-                if isinstance(payload, dict):
-                    parsed = urlparse(eff_url)
-                    existing_qs = parse_qs(parsed.query)
-                    for k, v in payload.items():
-                        existing_qs[str(k)] = [str(v)]
-                    new_query = urlencode(existing_qs, doseq=True)
-                    eff_url = urlunparse((
-                        parsed.scheme,
-                        parsed.netloc,
-                        parsed.path,
-                        parsed.params,
-                        new_query,
-                        parsed.fragment,
-                    ))
+                eff_headers.setdefault("Content-Type", "application/json")
+                payload_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        elif payload is not None:
+            if isinstance(payload, dict):
+                parsed = urlparse(eff_url)
+                existing_qs = parse_qs(parsed.query)
+                for k, v in payload.items():
+                    if isinstance(v, list):
+                        existing_qs[k] = [str(item) for item in v]
+                    else:
+                        existing_qs[k] = [str(v)]
+                new_query = urlencode(existing_qs, doseq=True)
+                eff_url = urlunparse((
+                    parsed.scheme,
+                    parsed.netloc,
+                    parsed.path,
+                    parsed.params,
+                    new_query,
+                    parsed.fragment,
+                ))
 
         spec = HttpSendSpec(
             method=normalized_method,
@@ -135,3 +135,40 @@ class HttpTransport:
             raw_bytes=result.raw_bytes,
             content_hash=result.content_hash,
         )
+
+    # -------------------------------------------------------------------------
+    # 鸭子类型 (Duck Typing) 门面便捷方法，兼容检测算子标准会话调用
+    # -------------------------------------------------------------------------
+    def get(
+        self,
+        url: str,
+        params: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
+        timeout: Optional[int] = None,
+        **kwargs: Any,
+    ) -> TransportResponse:
+        """GET 发包快捷门面"""
+        return self.request("GET", url, payload=params, headers=headers, timeout=timeout)
+
+    def post(
+        self,
+        url: str,
+        data: Any = None,
+        json: Any = None,
+        headers: Optional[Dict[str, str]] = None,
+        timeout: Optional[int] = None,
+        **kwargs: Any,
+    ) -> TransportResponse:
+        """POST 发包快捷门面"""
+        payload = json if json is not None else data
+        return self.request("POST", url, payload=payload, headers=headers, timeout=timeout)
+
+    def options(
+        self,
+        url: str,
+        headers: Optional[Dict[str, str]] = None,
+        timeout: Optional[int] = None,
+        **kwargs: Any,
+    ) -> TransportResponse:
+        """OPTIONS 预检发包快捷门面"""
+        return self.request("OPTIONS", url, headers=headers, timeout=timeout)
