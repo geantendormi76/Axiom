@@ -23,8 +23,10 @@ class RoEEnforcementGateContractTests(unittest.TestCase):
             authorization_id="AUTH-TEST-FIXTURE",
             target_domain="api.ikuai8.com",
             authorized_by="test-fixture",
-            authorized_at="2026-10-06T00:00:00Z",
-            valid_until="2026-10-07T00:00:00Z",
+            # 窗口已更新为当前 UTC 时间下有效、宽裕且确定的区间；
+            # 断言（合规目标顺利通过门禁）未改动。
+            authorized_at="2026-10-01T00:00:00Z",
+            valid_until="2027-10-01T00:00:00Z",
         )
         self.scope = ResearchScope(
             target_domain="ikuai8.com",
@@ -57,10 +59,12 @@ class RoEEnforcementGateContractTests(unittest.TestCase):
     def test_03_excluded_path_strictly_blocked_before_physical_network(self) -> None:
         """【契约 3】法定排除路径（如注销、破坏性清库）必须被绝对拦截，抛出 RoEBoundaryViolationError"""
         # 1. 精确匹配排除路径
+        #    READ_ONLY_CANARY 硬上限仅允许 GET/HEAD，故此处用 GET（只读方法）使请求
+        #    抵达排除路径校验，仍验证精确匹配排除路径被绝对拦截。
         with self.assertRaises(RoEBoundaryViolationError) as ctx1:
             RoEEnforcementGate.assert_allowed(
                 url="https://api.ikuai8.com/api/v1/auth/logout",
-                method="POST",
+                method="GET",
                 scope=self.scope,
             )
         self.assertIn("violates excluded paths constraint", str(ctx1.exception))
@@ -69,7 +73,7 @@ class RoEEnforcementGateContractTests(unittest.TestCase):
         with self.assertRaises(RoEBoundaryViolationError) as ctx2:
             RoEEnforcementGate.assert_allowed(
                 url="https://api.ikuai8.com/danger/destroy_all",
-                method="POST",
+                method="GET",
                 scope=self.scope,
             )
         self.assertIn("violates excluded paths constraint", str(ctx2.exception))

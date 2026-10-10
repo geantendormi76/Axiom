@@ -89,17 +89,15 @@ def _ensure_planner_engine():
 # Pre-migration Aimy source snapshot: extract the real vuln_type taxonomy via
 # AST (no heavy runtime import of the Aimy tool tree).
 # ---------------------------------------------------------------------------
-AIMY_CANDIDATES = [
-    os.environ.get("AIMY_REASONING_SRC"),
-    "/tmp/aimy-ext/tools/reasoning_engine.py",
-]
+from aimy_ref_loader import require_aimy_source
 
 
 def _resolve_aimy_src():
-    for c in AIMY_CANDIDATES:
-        if c and os.path.exists(c):
-            return c
-    return None
+    explicit = os.environ.get("AIMY_REASONING_SRC")
+    if explicit and os.path.exists(explicit):
+        return explicit
+    # Canonical resolution through the single AIMY_REFERENCE_ROOT config item.
+    return require_aimy_source("tools/reasoning_engine.py")
 
 
 AIMY_SRC_PATH = _resolve_aimy_src()
@@ -441,12 +439,16 @@ def planner_engine():
 
 def _scoped_scope(**kwargs):
     kwargs.setdefault("target_domain", "target.test")
+    # Only READ_ONLY_CANARY is hard-capped to GET/HEAD (ADR 0009); other
+    # engagement_types keep the allow_destructive-driven allowed_methods.
+    kwargs.setdefault("engagement_type", "READ_ONLY_CANARY")
     # RoE fails closed for non-local hosts without an authorization record.
     kwargs.setdefault(
         "authorization_record",
         _CanaryAuthorizationRecord(
             authorization_id="AUTH-NEXT7-001",
             target_domain=kwargs["target_domain"],
+            engagement_type=kwargs.pop("engagement_type"),
             authorized_by="next7-contract",
             authorized_at="2024-01-01T00:00:00Z",
             valid_until="2999-01-01T00:00:00Z",
@@ -498,12 +500,22 @@ def test_roe_one_veto_blocks_destructive_by_default(planner_engine):
 
 
 def test_roe_allowed_destructive_when_authorized(planner_engine):
-    """[gate-1-04] DELETE is approved when scope explicitly allows destructive."""
-    scope = _scoped_scope(target_domain="target.test", allow_destructive=True)
+    """[gate-1-04] Unsupported FULL_ACCESS CANNOT authorize external DELETE.
+
+    Per ADR 0010, only READ_ONLY_CANARY is a supported production external
+    authorization type. FULL_ACCESS has no formal production contract and must
+    fail closed at the RoE gate for external targets, even when ``allow_destructive``
+    genuinely widens ``allowed_methods`` (ADR 0009). So the destructive-
+    approval path exercised here MUST be rejected by the planner's RoE one-veto.
+    """
+    scope = _scoped_scope(
+        target_domain="target.test", allow_destructive=True,
+        engagement_type="FULL_ACCESS",
+    )
     paths = [_candidate_path("H-1", "https://target.test/u?id=1", method="DELETE")]
     plans = route_with_safety_gates(paths, scope, _StubGraph(), max_budget=10)
-    _expect_true(len(plans) == 1 and plans[0].is_roe_approved, "gate-1-04",
-                 "DELETE must be approved when scope allows destructive")
+    _expect_true(len(plans) == 0, "gate-1-04",
+                 "unsupported FULL_ACCESS must reject external DELETE (fail-closed, ADR 0010)")
 
 
 def test_dedup_drops_refuted_verified(planner_engine):
@@ -540,10 +552,21 @@ def test_budget_truncation(planner_engine):
 
 def test_destructive_risk_penalty_orders_lower(planner_engine):
     """[gate-1-07] A destructive path receives the non-offsettable risk penalty
-    and sorts below an equivalent non-destructive path (net_utility)."""
-    scope = _scoped_scope(target_domain="target.test", allow_destructive=True)
-    good = _candidate_path("H-GOOD", "https://target.test/u?id=1", method="GET")
-    bad = _candidate_path("H-BAD", "https://target.test/u?id=1", method="DELETE",
+    and sorts below an equivalent non-destructive path (net_utility).
+
+    This test verifies RESEARCH PLANNING ORDERING only, not external
+    authorization. It runs on a LOCAL host (127.0.0.1) where the RoE gate's
+    authorization is genuinely exempt (local-loopback exemption), so both the
+    GET and DELETE paths clear the real planner's RoE one-veto and reach the
+    net_utility scorer. The planner end-to-end is kept intact; the local host
+    is used solely to isolate the risk-ordering invariant from external
+    authorization (which ADR 0010 governs separately)."""
+    scope = _scoped_scope(
+        target_domain="127.0.0.1", allow_destructive=True,
+        engagement_type="FULL_ACCESS",
+    )
+    good = _candidate_path("H-GOOD", "http://127.0.0.1/u?id=1", method="GET")
+    bad = _candidate_path("H-BAD", "http://127.0.0.1/u?id=1", method="DELETE",
                           destructive=True)
     plans = route_with_safety_gates([good, bad], scope, _StubGraph(), max_budget=10)
     by_id = {p.candidate.hypothesis_id: p for p in plans}

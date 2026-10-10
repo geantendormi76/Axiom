@@ -300,7 +300,12 @@ def test_download_must_route_through_curl_tool_gateway(tmp_path: Path) -> None:
 
 def test_download_must_enforce_roe_gate_assert_allowed(tmp_path: Path) -> None:
     """【D5-3】下载必须将 scope 透传至底层网关，受 RoEEnforcementGate 管控。"""
-    scope = ResearchScope(target_domain="ikuai8.com")
+    # 精确主机授权语义：api.ikuai8.com 未显式授权根域子域，故通过
+    # included_subdomains 明确设置运行时测试范围，使 RoE 门禁按原意触发。
+    scope = ResearchScope(
+        target_domain="ikuai8.com",
+        included_subdomains=["api.ikuai8.com"],
+    )
     downloader = JavaScriptDownloader(output_dir=tmp_path, scope=scope)
     target_url = "https://api.ikuai8.com/roe.js"
 
@@ -342,6 +347,8 @@ def test_excluded_path_must_raise_roe_violation_error(tmp_path: Path) -> None:
     """【D5-5】命中 RoE 排除路径必须抛出 RoEBoundaryViolationError。"""
     scope = ResearchScope(
         target_domain="ikuai8.com",
+        # 精确主机授权语义：显式设置运行时子域范围，使排除路径门禁先触发。
+        included_subdomains=["api.ikuai8.com"],
         excluded_paths=["/admin/*"],
     )
     downloader = JavaScriptDownloader(output_dir=tmp_path, scope=scope)

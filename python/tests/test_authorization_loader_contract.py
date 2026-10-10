@@ -29,6 +29,7 @@ from axiom.brain.scope import (
     DestructiveActionBlockedError,
     OutOfScopeError,
     ResearchScope,
+    RoEBoundaryViolationError,
     RoEEnforcementGate,
     load_authorization_record,
 )
@@ -45,8 +46,9 @@ _VALID = {
     "authorization_id": "AUTH-TEST-001",
     "target_domain": _TARGET,
     "authorized_by": "test-authority",
-    "authorized_at": "2026-10-06T00:00:00Z",
-    "valid_until": "2026-10-07T00:00:00Z",
+    # 窗口已更新为当前 UTC 时间下有效、宽裕且确定的区间；断言未改动。
+    "authorized_at": "2026-10-01T00:00:00Z",
+    "valid_until": "2027-10-01T00:00:00Z",
     "engagement_type": "READ_ONLY_CANARY",
     "allow_destructive": False,
     "notes": "fixture only",
@@ -174,6 +176,51 @@ class AuthorizationLoadChainContractTests(unittest.TestCase):
             )
             with self.assertRaises(DestructiveActionBlockedError):
                 RoEEnforcementGate.assert_allowed(f"https://{_TARGET}/api/v1/user/delete", "DELETE", scope)
+
+
+# ---- J. engagement_type 缺省仍为 READ_ONLY_CANARY（只读硬上限不放宽） ----
+    def test_J_missing_engagement_type_defaults_to_read_only_canary(self) -> None:
+        with tempfile.TemporaryDirectory() as wd:
+            partial = dict(_VALID)
+            partial.pop("engagement_type")
+            p = _write(Path(wd), "missing_et.json", partial)
+            rec = load_authorization_record(p)
+            # 缺省契约：缺失时仍为 READ_ONLY_CANARY
+            self.assertEqual(rec.engagement_type, "READ_ONLY_CANARY")
+            # 且该默认不得放宽只读硬上限：POST/DELETE 仍被门禁拒绝
+            scope = ResearchScope(
+                target_domain=_TARGET,
+                allowed_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+                authorization_record=rec,
+            )
+            for m in ("POST", "PUT", "PATCH", "DELETE"):
+                with self.subTest(method=m):
+                    with self.assertRaises((RoEBoundaryViolationError, DestructiveActionBlockedError)):
+                        RoEEnforcementGate.assert_allowed(f"https://{_TARGET}/x", m, scope)
+            # GET 在硬上限内且白名单内 -> 通过
+            RoEEnforcementGate.assert_allowed(f"https://{_TARGET}/x", "GET", scope)
+
+    # ---- K. 显式提供不支持/非法 engagement_type 时必须 Fail-Closed 拒绝 ----
+    # 当前生产外部授权仅支持 READ_ONLY_CANARY；其余任何显式值（含拼写错误、空串、
+    # 未正式契约的 FULL_ACCESS）均不得被加载器接受为有效授权。
+    _UNSUPPORTED_ENGAGEMENT_TYPES = [
+        "",                       # 空串
+        "read_only_canary",       # 小写拼写错误
+        "READ_ONLY_CANARYY",      # 多余字符
+        "FOO",                    # 任意未知值
+        "FULL_ACCESS",            # 仅测试用途，无正式生产授权契约
+    ]
+
+    def test_K_unsupported_engagement_types_fails_closed(self) -> None:
+        for et in self._UNSUPPORTED_ENGAGEMENT_TYPES:
+            with self.subTest(engagement_type=et):
+                with tempfile.TemporaryDirectory() as wd:
+                    bad = dict(_VALID)
+                    bad["engagement_type"] = et
+                    p = _write(Path(wd), "bad_et.json", bad)
+                    # 非法/不支持的显式值必须抛 ValueError Fail-Closed，不得透传
+                    with self.assertRaises(ValueError):
+                        load_authorization_record(p)
 
 
 if __name__ == "__main__":

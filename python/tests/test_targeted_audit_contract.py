@@ -83,6 +83,61 @@ class TargetedAuditContractTests(unittest.TestCase):
                 self.assertEqual(trace_record["task"]["task_id"], "CANARY-TASK-001")
                 self.assertEqual(trace_record["execution"]["runner_status"], "completed")
 
+    def test_02_allow_destructive_cannot_self_grant_before_transport(self) -> None:
+        """【授权硬化】allow_destructive=True 不能凭自写 JSON 自行获得破坏性授权。
 
-if __name__ == "__main__":
-    unittest.main()
+        断言真实 CLI（run_pipeline）在构造 HttpTransport 与任何物理
+        subprocess.run 之前，就因破坏性 Fail-Closed 守卫（run_pipeline:98）
+        抛出 AuthorizationPrerequisiteError。仅 mock HttpTransport 构造与物理
+        subprocess 边界；不绕过被测试的守卫；example.test 仅作字符串，不解析、不出网。
+        """
+        from unittest import mock
+        from axiom.brain.scope import AuthorizationPrerequisiteError
+        from axiom.tools import curl_adapter
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            tasks_file = tmp_path / "task.json"
+            out_dir = tmp_path / "artifacts"
+            rec_file = tmp_path / "destructive_canary.json"
+
+            tasks_file.write_text(json.dumps([{
+                "task_id": "DESTRUCTIVE-TASK-001",
+                "coverage_id": "cov-destructive",
+                "attack_class": "authorization",
+                "method": "GET",
+                "path": "/ok",
+                "endpoint_id": "GET:/ok",
+                "source_file": "server.py",
+                "line": 12,
+            }]), encoding="utf-8")
+
+            # 临时（非持久、非仓库内）自写授权记录，allow_destructive=True
+            rec_file.write_text(json.dumps({
+                "authorization_id": "AUTH-DESTRUCTIVE-SELF-GRANT",
+                "target_domain": "example.test",
+                "authorized_by": "self-written-json",
+                "authorized_at": "2026-01-01T00:00:00Z",
+                "valid_until": "2027-01-01T00:00:00Z",
+                "engagement_type": "READ_ONLY_CANARY",
+                "allow_destructive": True,
+            }), encoding="utf-8")
+
+            args = run_targeted_audit.parse_args([
+                "--tasks", str(tasks_file),
+                "--base-url", "https://example.test/",
+                "--output-dir", str(out_dir),
+                "--authorization-record", str(rec_file),
+                "--max-tasks", "1",
+                "--timeout", "2",
+            ])
+
+            with mock.patch.object(run_targeted_audit, "HttpTransport") as http_mock, \
+                 mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+                with self.assertRaises(AuthorizationPrerequisiteError):
+                    run_targeted_audit.run_pipeline(args)
+
+                # 破坏性自授权守卫必须在 HttpTransport 构造之前失效
+                http_mock.assert_not_called()
+                # 且未进入任何物理网络 / curl 边界
+                run_mock.assert_not_called()

@@ -25,11 +25,15 @@ class InformationGainPlannerContractTests(unittest.TestCase):
             authorization_id="AUTH-TEST-FIXTURE",
             target_domain="api.ikuai8.com",
             authorized_by="test-fixture",
-            authorized_at="2026-10-06T00:00:00Z",
-            valid_until="2026-10-07T00:00:00Z",
+            # 窗口已更新为当前 UTC 时间下有效、宽裕且确定的区间；断言未改动。
+            authorized_at="2026-10-01T00:00:00Z",
+            valid_until="2027-10-01T00:00:00Z",
         )
         self.scope = ResearchScope(
             target_domain="ikuai8.com",
+            # 精确主机授权语义：api.ikuai8.com 作为运行时授权子域显式列入，
+            # 以便在精确匹配语义下仍被认定为范围内主机。
+            included_subdomains=["api.ikuai8.com"],
             allowed_methods=["GET", "POST"],
             excluded_paths=["/api/v1/forbidden"],
             authorization_record=auth_record,

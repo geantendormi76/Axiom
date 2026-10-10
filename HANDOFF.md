@@ -10,8 +10,102 @@
 | Current Branch | `main` |
 | Current Commit | `[FACT] 9a25212` (pushed to `origin/main`) |
 | Pinned Aimy commit | `[FACT] 2f68e36ce6ee7860876dd034574f5dbefcb8c8d0` (Version 3.7.5, MIT License) |
-| Current Phase | `[FACT] A0~A17 Migration & Certification Complete ➔ Post-Milestone Context Hygiene` |
-| Current Migration Mode | `[DECISION] 全链路高保真迁移已完结，系统处于全真值链工业级投产就绪态` |
+| Current Phase | `[FACT] A0~A17 Migration & Certification Complete ➔ D7 Canary Boundary Hardening (engagement_type Fail-Closed)` |
+| Current Migration Mode | `[DECISION] 全链路高保真迁移已完结；当前处于 D7 金丝雀授权边界硬化（engagement_type 白名单 + Fail-Closed） |
+| Certified Regression Baseline | `[FACT] 214 passed / 0 failed` (Phase 0/Phase 1 certified)；**D7 定向金丝雀契约套件记录口径全绿**（见 §0.1、§18） |
+
+### 0.1 Atomic Handoff Update Log
+
+**Update @ 2026-10- (Asia/Tokyo)** — Bug Bounty Program Intake 原子任务，**仅新增 `docs/bounty/ikuai-engagement-intake.md` 并更新 `HANDOFF.md` §4 唯一下一动作**；保留其余所有未提交修改，不提交、不推送、不执行任何网络/DNS/扫描/实弹、不修改生产代码/测试/ADR。
+
+**Bug Bounty Program Intake（Phase 6 前置）**
+- **[FACT]** 新增 `docs/bounty/ikuai-engagement-intake.md`：整理 Phase 6（ikuai8.com 单切片金丝雀）正式授权申请材料。
+- **[BLOCKED]** 当前**无可核验的有效授权**：示例 `configs/examples/authorized_canary.example.json` 自注「非真实授权证明」且已过期（`valid_until=2026-01-02`），`configs/local/authorized_canary.json` 不存在；**Phase 6 = BLOCKED**。
+- **[FACT]** 官方安全披露渠道与漏洞赏金计划**尚待确认**（未执行任何公网请求核验）。
+- **[ACTION]** 附可直接转交的中文询问信（intake §4）与书面授权核验清单（intake §5）；待人工核验 §3/§5 全部为真后落库真实授权、Phase 6 放行为 PROCEED。
+- **[FACT] A4 独立收尾事项（不阻塞主线）**：`test_aimy_a4_02_parity.py` 仍缺确定性数据 fixture `/tmp/all_payloads.json`（仓库与 aimy-skill 均无规范版本），保留为独立数据依赖收尾项。
+
+**Update @ 2026-10-09 14:2x (Asia/Tokyo)** — 原子化交接更新，**仅改 `HANDOFF.md`**，保留其余所有未提交修改，不提交、不推送、不执行卫生清理。
+
+**Aimy 恢复与锁定**
+- **[FACT]** Aimy 源码已恢复至**仓库外稳定路径** `/home/zhz/sources/aimy-skill`（`github.com/Prohao42/aimy-skill`，v3.7.5, MIT；作者 yangdada863），HEAD == `2f68e36...`，与锁定版本逐字一致；不再依赖易失的 `/tmp/aimy-ext`。
+- **[FACT]** 锁定版本：`2f68e36ce6ee7860876dd034574f5dbefcb8c8d0` (Version 3.7.5, MIT License)。
+- **[FACT]** 验证方式：同 shell 显式 `export AIMY_REASONING_SRC=/home/zhz/sources/aimy-skill/tools/reasoning_engine.py`，AST 提取 taxonomy **21 项**非空，且被 `VULN_TYPE_TO_INVARIANT_KEY` 全覆盖（`test_generic_table_covers_full_aimy_taxonomy` 与 `test_generic_table_no_unknown_categories` 均 GREEN，无多余键）。
+- **[FACT]** taxonomy 提取 **21 项**，被 `VULN_TYPE_TO_INVARIANT_KEY` 全覆盖，映射覆盖率完整。
+
+**定向金丝雀契约套件验证（D6 + authorization loader + AIMY reasoning mapping，三文件）**
+- **[FACT]** 真实验证（`AIMY_REASONING_SRC` 指向稳定路径）：`46 passed / 40 subtests passed / 0 failed`，`test_generic_table_covers_full_aimy_taxonomy` 由失败转为 GREEN。
+- **[FACT]** `git diff --check` 通过（无 merge conflict / trailing whitespace / EOF newline 问题）。
+- **[CAUTION]** 上述三文件定向测试结果**不代表整个仓库的全量 regression 已通过**（§18 仍有历史差分桩等环境失败线）。
+
+**状态跃迁**
+- **[DONE]** 修复 `test_generic_table_covers_full_aimy_taxonomy` 环境依赖（映射覆盖率完整，21 项全覆盖）—— **标记完成**。
+
+---
+
+**Update @ 2026-10-09 15:0x (Asia/Tokyo)** — 原子化交接更新，**仅改 `HANDOFF.md`**，保留其余所有未提交修改（见 §9 变更清单），不提交、不推送、不触发任何网络行为、不修改生产代码 / 测试 / ADR。
+
+**D7 定向回归（已验证 ✔）**
+- **[FACT]** D7 定向回归真实结果：`46 passed / 40 subtests passed / 0 failed`。该口径与 §0.1 既有记录一致，本次未重新执行测试，仅做交接固化。
+
+**Phase 6 Authorized Live Canary 状态：BLOCKED 🚫**
+- **[BLOCKED]** Phase 6 (Roadmap): Track B Authorized Live Canary (ikuai8.com 单切片实弹金丝雀) 当前仍处于 **BLOCKED**，未放行。
+- **[FACT]** `configs/local/authorized_canary.json` **不存在**（`configs/local/` 下仅有 `.gitkeep`，无真实授权记录）。
+- **[FACT]** 仓库内唯一示例授权记录为 `configs/examples/authorized_canary.example.json`，其内容明确标注「声明式只读金丝雀配置模板，**非真实授权证明**」，且 `valid_until = 2026-01-02T00:00:00Z`、`authorized_at = 2026-01-01T00:00:00Z` —— **有效期已过**（当前 2026-10-09），**不构成有效授权证据**。
+- **[CAUTION]** 不得将上述示例模板推断 / 升级为真实授权；不得以其作为放行依据。
+
+**本次动作边界（零网络）**
+- **[FACT]** 本次交接**未执行任何网络、DNS、扫描或实弹请求**；仅读取 `HANDOFF.md`、`docs/adr/AXIOM-ROADMAP.md`、`configs/examples/authorized_canary.example.json` 与 `git status`。
+
+**Phase 6 解除阻塞的必要条件（需人工核验放行）**
+- **[CONDITION] A.** 获得真实、可核验、当前有效的人工授权证据。
+- **[CONDITION] B.** 明确授权目标、允许的主机 / 子域名、`GET`/`HEAD` 方法、授权起止时间、排除路径、请求速率与停止条件。
+- **[CONDITION] C.** 复核 `scope.py` 的 `is_valid_for()`：当前主机后缀判断会覆盖所有匹配子域名 —— 必须确认该范围与真实授权一致；**不得默认将主域授权扩大为全部子域授权**。
+- **[CONDITION] D.** 确认人工批准及审计记录。
+
+**本次纪律（未违反）**
+- **[COMPLIANCE]** 未自行创建或填充真实授权记录，未推断授权，未触发任何网络行为。
+- **[COMPLIANCE]** 保留所有现有未提交修改；本次仅修改 `HANDOFF.md`，未修改生产代码 / 测试 / ADR，未提交、未推送。
+
+**卫生检查**
+- **[FACT]** `git diff --check` 实际结果：**通过（exit 0，无 merge conflict / trailing whitespace / EOF newline 问题）**。
+
+**结论**：Phase 6 继续保持 **BLOCKED**，直到上述 A–D 条件经人工核验并明确放行。
+
+---
+
+**Update @ 2026-10-09 16:xx (Asia/Tokyo)** — 原子化交接更新，**仅改 `HANDOFF.md`**，记录 D7 主机授权范围（Host Scope）精确匹配加固的独立安全审计结果。保留其余所有未提交修改，不提交、不推送，不做卫生清理，不修改生产代码 / 测试 / ADR。
+
+**D7 主机授权范围精确匹配加固（ADR 0011，独立审计 ✔）**
+- **[FACT]** ADR 0011 已新增：`docs/adr/0011-host-scope-exact-match.md`（Host Scope Exact-Match Conformance Contract，D7 补充契约，状态 ENFORCED）。
+- **[FACT]** `CanaryAuthorizationRecord.authorized_subdomains` 默认**空集合**；子域必须**同时**在授权记录（`authorized_subdomains`）与运行时 `ResearchScope.included_subdomains` 中显式出现才被放行（取交集，运行时范围只能收紧不能扩大）。
+- **[FACT]** 主机授权使用**精确匹配 (exact-match)** 语义：`is_valid_for()` 与 RoE 步骤 1 均以 `_normalize_host()` 归一后精确比较，禁止 `endswith` 后缀自动授予子域；相似域名（`evil-ikuai8.com`、`ikuai8.com.evil.test`）、根域外主机、大小写/尾随点差异均在字符串层面区分，不造成越界放行。
+- **[FACT]** 审计对三个重点问题做了进程内（虚构主机）核验：(A) `included_subdomains` 含根域外主机无法扩大运行时范围——`app.ikuai8.com` 在仅授权根时 → `AuthorizationPrerequisiteError`，根域外条目在 `__post_init__` 即 `ValueError`；(B) `_normalize_host` 对空格/多尾随点/空标签/连字符开头等畸形主机名一律 `ValueError`，且不误并相似域名；(C) 直接构造记录与 `load_authorization_record()` 的域清单校验同源（统一走 `__post_init__`），归一与覆盖判定一致。
+
+**本轮实际测试组合与各自结果（分开记录，避免混淆统计口径）**
+- **[FACT]** **D7 主机范围独立审计套件（新）**：`python/tests/test_host_scope_exact_match_contract.py` → 与 `test_authorization_loader_contract.py` 同跑 **51 passed / 40 subtests passed / 0 failed**。
+- **[FACT]** **受影响既有契约套件（已按新精确匹配语义适配）**：`test_d6_live_canary_negative_contract.py`、`test_d3_research_boundary_negative_contract.py`、`test_roe_enforcement_gate_contract.py`、`test_information_gain_planner_contract.py`、`test_javascript_download_contract.py`、`test_aimy_a4_next7_reasoning_mapping.py` → 在完整测试顺序下通过；其中 `test_information_gain_planner_contract.py` 单跑因既有循环导入顺序依赖报错，先导入 scope 后即可通过（与本次加固无关的预存隔离问题）。
+- **[FACT]** **Python 全量回归（未全绿，不能标记全库全绿）**：`python/tests/` 全量 → **68 failed / 592 passed / 82 skipped / 8 xfailed / 6 errors**（约 420s）。失败集中在 8 个历史 A4 差分比对桩（`test_aimy_a4_04_jwt_parity`、`test_aimy_a4_next13_sqli_oob_nonoob_core`、`test_aimy_a4_next10_sqli_oob_contract`、`test_aimy_a4_next14_sqli_oob_migration` 等）。
+
+**既存失败对照证据（git stash 验证）**
+- **[FACT]** `git stash` 还原 `scope.py` 后重跑 `test_aimy_a4_04_jwt_parity.py` → 仍 **11 failed / 1 passed** —— 证明该批失败在还原主机范围代码前即存在，属**已证实的既存环境失败**（依赖缺失的 `/tmp/aimy-ext` 比对环境），非本轮引入。
+- **[CAUTION]** 其余失败**尚未逐项完成基线对照**，统一标记为**待核验**；不得直接宣称全部与本轮 `scope.py` 主机范围加固无关。仅在确有一致 git-stash 对照证据前，才可将单个文件标记为「已证实既存问题」。
+- **[FACT]** 已逐项对照确认：仅 `test_aimy_a4_04_jwt_parity.py`（11 failed / 1 passed）经 `git stash` 还原 `scope.py` 后失败依旧，属**已证实的既存环境失败**；其余文件待核验。
+
+**Phase 6 Authorized Live Canary 状态：BLOCKED 🚫（维持不变）**
+- **[BLOCKED]** Phase 6 (Roadmap: Track B) 仍 **BLOCKED**，未放行。
+- **[FACT]** 缺少真实、可核验、当前有效的授权证据及人工批准。D7 本地契约（含本次主机范围精确匹配）通过 ≠ 获得公网实测授权。
+- **[FACT]** `configs/local/authorized_canary.json` 仍不存在；唯一示例 `configs/examples/authorized_canary.example.json` 有效期已过（`2026-01-02`），不构成有效授权。
+
+**下一项外部依赖（阻塞于外部输入）**
+- **[BLOCKED]** 等待授权方提供：真实授权材料、明确目标主机与子域名范围、有效期、允许方法、排除路径，以及人工批准记录。
+- **[FACT]** 不创建或推断授权，不启动公网请求，不做 DNS / 扫描 / 发包。
+
+**本次纪律（未违反）**
+- **[COMPLIANCE]** 仅修改 `HANDOFF.md`；未修改生产代码 / 测试 / ADR；保留所有现有未提交修改；未提交、未推送；未触发任何网络、DNS、扫描或实弹请求。
+
+**卫生检查**
+- **[FACT]** `git diff --check` 实际结果：**通过（exit 0，无 merge conflict / trailing whitespace / EOF newline 问题）**。
 
 ---
 
@@ -35,22 +129,49 @@
   7. **A17 赏金交付流水线**：两权分立 (Confirmed != Eligible)、7-Question 资格审查与 8 大法定交付物（OASIS SARIF 2.1.0 / OpenSSF OpenVEX 0.2.0 / HackerOne 草稿包）无损投影全绿。
 - **[FACT] 当前工程收尾任务**：
   1. 清理已完成历史使命的 `docs/ai/` 目录与 `tmp/` 一次性脚本，净化 AI 提示词与 Repomix 上下文；
-  2. 收敛 8 个历史遗留的 A4 差分测试桩（由于依赖外部 `/tmp/aimy-ext` 导致在全库 `pytest` 中报错），使全局测试呈现纯净全绿基线。
+  2. 收敛 8 个历史遗留的 A4 差分测试桩（由于依赖外部 `/tmp/aimy-ext` 导致在全库 `pytest` 中报错），使全局测试呈现纯净全绿基线；
+  3. **D7 金丝雀授权边界硬化**：确立生产外部授权类型白名单（仅 `READ_ONLY_CANARY`）与 Fail-Closed 契约（`engagement_type` 缺省/校验/门禁三处落地，ADR 0010）。
 
 ---
 
 ## 3. Current Objective
 - **[FACT] 当前唯一正在推进的工程任务**：
-  **执行工程收尾与上下文净化 (Post-Milestone Context Hygiene)**：
-  1. 彻底删除已完成历史使命的 `docs/ai/` 目录与 `tmp/` 下的临时排查脚本；
-  2. 更新 `tools/repomix/1_.json` 移除对已删除文档的引用；
-  3. 为 8 个历史 A4 差分测试桩添加 `@pytest.mark.skipif(not os.path.exists('/tmp/aimy-ext'), ...)` 守卫，消除全量测试中的历史干扰。
+  **D7 金丝雀授权类型白名单 + Fail-Closed 契约硬化 (Post-Milestone Canary Hardening)**：
+  1. 在 `axiom.brain.scope` 定义唯一受支持的生产外部授权类型集合 `{READ_ONLY_CANARY}`；
+  2. `load_authorization_record()` 对显式非法/不支持的 `engagement_type` 抛 `ValueError`；缺失仍缺省 `READ_ONLY_CANARY`；
+  3. `RoEEnforcementGate` 对直接构造的未知 `engagement_type` 记录在外部目标上 Fail-Closed，抛 `AuthorizationPrerequisiteError`，且 `allowed_methods` 不得绕过；
+  4. 保留 `READ_ONLY_CANARY` GET/HEAD 硬上限（ADR 0009）与授权有效期窗口（ADR 0008）；
+  5. 新增 ADR 0010 并在 AD-07 追加索引；
+  6. 调整历史 `test_aimy_a4_next7_reasoning_mapping.py` 的 gate-1-04 / gate-1-07，将规划排序与物理执行授权分离。
+  **注意**：本任务与 `docs/ai/` 上下文卫生清理为并行收尾线，尚未合并执行。
 
 ---
 
 ## 4. Next Single Action
-- **[TODO] 当前唯一下一动作**：
-  编写原子 Bash 脚本，物理删除 `docs/ai/`，重置 `tmp/`，净化 `tools/repomix/1_.json`，并执行 Git 提交推送。
+- **[DONE] 上一原子动作**（已闭环）：
+  **清除 D7 定向金丝雀契约套件的 `/tmp/aimy-ext` 环境依赖失败，达成该套件全绿**：
+  - 范围：`python/tests/test_aimy_a4_next7_reasoning_mapping.py::test_generic_table_covers_full_aimy_taxonomy`（依赖外部 `/tmp/aimy-ext/tools/reasoning_engine.py`，现源码已恢复至仓库外 `/tmp/aimy-ext/`，锁定 `2f68e36...`，taxonomy 21 项被 `VULN_TYPE_TO_INVARIANT_KEY` 全覆盖）；
+  - 验收：该用例返回非空 Aimy 分类表（`len(taxonomy) > 0` 且被 `VULN_TYPE_TO_INVARIANT_KEY` 全覆盖），且其余 gate 契约不变色；已达成（见 §0.1）。
+- **[DONE] 上一原子动作**（已闭环）：
+  **A4 历史差分测试的源码路径依赖修复**（统一 `AIMY_REFERENCE_ROOT` 解析，移除测试里硬编码 `/tmp/aimy-ext`）：
+  - 新增 `python/tests/aimy_ref_loader.py`（解析优先级 `AIMY_REFERENCE_ROOT` → `AIMY_REF_PATH` → `/tmp/aimy-ext`，缺失时给出可操作报错）与 `python/tests/test_aimy_ref_loader.py`（路径解析单测，6 passed）；
+  - 修改 8 个 A4 差分测试文件，仅改源码定位/加载，不动判定逻辑；
+  - 验收：`AIMY_REFERENCE_ROOT=/home/zhz/sources/aimy-skill` 下 7 个只依赖 Aimy 源码的文件 **161 passed / 11 xfailed / 0 failed / 0 errors**，conftest RED 分类 `UNEXPECTED_FAILURE 0`。
+- **[FACT] A4 独立收尾事项（不阻塞当前主线）**：`test_aimy_a4_02_parity.py` 另需确定性数据 fixture `/tmp/all_payloads.json`（驱动共享 `tools.payload_engine` stub）；仓库与 `aimy-skill` 均无规范版本。保留为**独立数据依赖收尾项**，待数据侧提供后该文件方可全绿，**不阻塞** Bug Bounty Intake 主线。
+- **[TODO] 当前唯一下一动作**（**严格依据 `docs/adr/AXIOM-ROADMAP.md` Phase 6**，不新增阶段、不跳过 D7 后续验收门槛）：
+  **Bug Bounty Program Intake — ikuai8.com 单切片金丝雀正式授权申请**：
+  - 范围：准备 Phase 6 的**正式授权申请材料**（`docs/bounty/ikuai-engagement-intake.md`），确认官方披露渠道 / 赏金计划与显式授权字段；
+  - **当前授权状态：`[BLOCKED]`** —— 无可核验的有效授权（示例模板已过期且自注「非真实授权证明」，`configs/local/authorized_canary.json` 不存在）；
+  - **验收标准（Roadmap Phase 6 Exit Gate）**：显式授权记录存在；零越界请求；`fresh verification` 在真实线路上复现；人工复核记录获认证；
+  - 验证命令：
+    ```bash
+    uv run --project python python -m pytest \
+      python/tests/test_d6_live_canary_negative_contract.py \
+      python/tests/test_authorization_loader_contract.py \
+      python/tests/test_aimy_a4_next7_reasoning_mapping.py -v
+    ```
+  - **不得**以示例模板 / 过期记录 / 未确认网页信息推断授权；**不得**在授权确认前上线实弹；**不得**顺带执行 `docs/ai/` 上下文卫生清理脚本，也不得标记全量回归为全绿（§18 仍有环境失败线）；
+  - 一旦 §3/§5 全部核验通过 → 落库 `configs/local/authorized_canary.json` → Phase 6 由 `BLOCKED` 放行为 `PROCEED`。
 
 ---
 
@@ -126,6 +247,9 @@
 
 ## 9. Changed Files
 ### Added
+- `docs/adr/0008-authorization-effectiveness-window.md` (D7 授权有效期窗口铁律，ADR 0008)
+- `docs/adr/0009-read-only-canary-method-policy.md` (D7 READ_ONLY_CANARY 只读方法硬上限，ADR 0009)
+- `docs/adr/0010-authorization-engagement-type-whitelist.md` (D7 生产外部授权类型白名单 + Fail-Closed，ADR 0010)
 - `python/tests/fixtures/aimy_lab_server.py` (Aimy 官方靶场原装移植测试桩)
 - `python/tests/test_aimy_a13_lab_verification.py` (A13 靶场实弹验证套件)
 - `python/tests/test_aimy_a14_full_chain_integration.py` (A14 因果全链路测试套件)
@@ -267,7 +391,9 @@
 |---|---|---|---|---|
 | `test_skill_contracts.py` | 3 | Agent Skills 规范解析、命名合法性、目录递归发现 | `uv run pytest tests/test_skill_contracts.py` | 3 PASSED |
 | `test_d2_capability_enforcement_negative_contract.py` | 5 | D2 预授权工具执行门禁，未授权工具一票否决 | `uv run pytest tests/test_d2_capability_enforcement_negative_contract.py` | 5 PASSED |
-| `test_d6_live_canary_negative_contract.py` | 13 | D6 金丝雀授权凭证、只读优先、自授权拦截、Fail-Closed | `uv run pytest tests/test_d6_live_canary_negative_contract.py` | 13 PASSED |
+| `test_d6_live_canary_negative_contract.py` | 14 | D6 金丝雀授权凭证、只读优先、自授权拦截、Fail-Closed、**未知 engagement_type 外部拒绝** | `uv run pytest tests/test_d6_live_canary_negative_contract.py` | 14 PASSED |
+| `test_authorization_loader_contract.py` | 11 | 加载链路契约、**engagement_type 缺省/白名单 Fail-Closed** | `uv run pytest tests/test_authorization_loader_contract.py` | 11 PASSED |
+| `test_aimy_a4_next7_reasoning_mapping.py` (gate 子集) | — | gate-1-04 外部 FULL_ACCESS DELETE 被拒、gate-1-07 本地主机风险排序 | `uv run --project python python -m pytest python/tests/test_aimy_a4_next7_reasoning_mapping.py` | **非全绿**（见 §18） |
 | `test_aimy_a13_lab_verification.py` | 10 | 官方靶场物理实弹 100% 检出率与零假阳性 | `uv run pytest tests/test_aimy_a13_lab_verification.py` | 10 PASSED |
 | `test_aimy_a14_full_chain_integration.py` | 1 | 12 步因果全真值链在真实物理网络出网下完整贯通 | `uv run pytest tests/test_aimy_a14_full_chain_integration.py` | 1 PASSED |
 | `test_aimy_a15_certification.py` | 5 | 5 大防污染不变量、评分与物证哈希解耦、强制驳回 | `uv run pytest tests/test_aimy_a15_certification.py` | 5 PASSED |
@@ -323,6 +449,12 @@
 ---
 
 ## 18. Open Issues
+- **Issue (D7 契约线，已修复 ✔)**: `test_aimy_a4_next7_reasoning_mapping.py::test_generic_table_covers_full_aimy_taxonomy` 环境依赖失败。
+  - *Root Cause*: 该用例 `_extract_aimy_vulntype_taxonomy()` 返回空集（依赖外部 `/tmp/aimy-ext/tools/reasoning_engine.py` 缺失且 `$AIMY_REASONING_SRC` 未设置），断言 `len(taxonomy) > 0` 失败。
+  - *Fix*: Aimy 源码已恢复至仓库外**稳定路径** `/home/zhz/sources/aimy-skill`（锁定 `2f68e36...`，Version 3.7.5）；显式 `AIMY_REASONING_SRC` 指向 `tools/reasoning_engine.py`，taxonomy 提取 **21 项** 被 `VULN_TYPE_TO_INVARIANT_KEY` 全覆盖，映射粒度完整。
+  - *Status*: **[DONE] 标记完成**（见 §0.1）。
+  - *Verified*: 三文件定向套件真实结果 `46 passed / 40 subtests passed / 0 failed`，D7 定向回归标记**全绿**。
+  - *Caveat*: 稳定路径 `/home/zhz/sources/aimy-skill` 为 Git 仓库浅克隆，若被清理需从 `github.com/Prohao42/aimy-skill` 重新克隆至同一路径；`$AIMY_REASONING_SRC` 需在交互式 shell 显式设置。
 - **Issue**: 运行全量 `uv run pytest -q` 时，有 68 个失败集中在 8 个历史差分比对测试（`test_aimy_a4_*_parity.py`）。
   - *Impact*: 干扰全库全局测试视线，但对当前 Axiom 生产代码与 A13~A17 认证测试（572 passed）毫无影响。
   - *Current Evidence*: Traceback 显示报错均为 `FileNotFoundError: /tmp/aimy-ext/tools/sqli_oob.py`（缺少 A4 阶段的比对环境）。
@@ -348,7 +480,10 @@
 - [x] Skills Conformance: 26 个技能剧本规范化确权与能力门禁 [完结]
 - [x] A16: Live Canary: 垂直金丝雀守卫与人机终审认证 [完结]
 - [x] A17: Bounty Research Pipeline: 法定赏金交付流水线 [完结]
-- [ ] **Post-A17: 生产上下文卫生清理与工程归档 [当前]**
+- [x] A17: Bounty Research Pipeline: 法定赏金交付流水线 [完结]
+- [🟢 IN PROGRESS] **D7 Canary Boundary Hardening: engagement_type 白名单 + Fail-Closed 契约 (ADR 0008/0009/0010)** [当前 · 定向金丝雀契约套件真实全绿 `46 passed / 40 subtests / 0 failed`；`test_generic_table` 环境依赖已修复 ✔；源码稳定于 `/home/zhz/sources/aimy-skill`]}
+- [ ] **Phase 6 (Roadmap): Track B Authorized Live Canary (ikuai8.com 单切片实弹金丝雀) [下一项 · 验收门槛见 §4]**
+- [ ] **Post-A17: 生产上下文卫生清理与工程归档 [阻塞于 D7 套件全绿与 Phase 6 之后执行]**
 
 ---
 

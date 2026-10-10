@@ -40,7 +40,18 @@ import urllib.parse
 
 import pytest
 
-AIMY_REF_PATH = os.environ.get("AIMY_REF_PATH", "/tmp/aimy-ext")
+from aimy_ref_loader import aimy_source_path, resolve_aimy_root
+
+AIMY_REF_PATH = resolve_aimy_root()
+
+if not os.path.isdir(AIMY_REF_PATH):
+    raise FileNotFoundError(
+        "Aimy reference source root not found: %s\n"
+        "Set the environment variable AIMY_REFERENCE_ROOT to the locked Aimy "
+        "checkout root (e.g. /home/zhz/sources/aimy-skill)."
+        % AIMY_REF_PATH
+    )
+
 PAYLOAD_SNAPSHOT = os.environ.get(
     "AIMY_PAYLOAD_SNAPSHOT", "/tmp/all_payloads.json"
 )
@@ -168,7 +179,7 @@ _ensure_stubs.done = False  # type: ignore[attr-defined]
 
 
 def _load_aimy(relpath: str):
-    path = os.path.join(AIMY_REF_PATH, relpath)
+    path = aimy_source_path(relpath)
     if not os.path.isfile(path):
         return None
     _ensure_stubs()

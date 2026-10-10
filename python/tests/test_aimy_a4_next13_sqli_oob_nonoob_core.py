@@ -41,6 +41,8 @@ import types
 
 import pytest
 
+from aimy_ref_loader import require_aimy_source
+
 # 先导入已迁移的 canonical 检测器，初始化 axiom 图、避免循环导入。
 from axiom.oracle.detectors.sql_injection import check as _sql_check_ref  # noqa: F401
 
@@ -49,7 +51,7 @@ from axiom.tools.contracts import (  # noqa: F401
     ToolRequest, ToolResult, ToolType, HttpSendSpec,
 )
 
-AIMY_SRC_PATH = "/tmp/aimy-ext/tools/sqli_oob.py"
+AIMY_SRC_PATH = require_aimy_source("tools/sqli_oob.py")
 AIMY_SHA256 = "430ac7cb3ff6615fbfdb2446fe33ebfec908e93b9848def8ab5b5c9cc1eae71a"
 
 

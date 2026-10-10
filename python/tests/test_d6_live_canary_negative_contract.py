@@ -33,7 +33,12 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
 
     def test_02_live_canary_strictly_blocks_destructive_verbs_by_default(self) -> None:
         """【D6-2 契约】只读优先铁律：外网实弹金丝雀默认必须严格阻断 DELETE 等破坏性动作"""
-        scope = ResearchScope(target_domain="ikuai8.com")
+        # 精确主机授权语义：cloud.ikuai8.com 未显式授权根域子域，故通过
+        # included_subdomains 明确设置运行时测试范围，使破坏性动词门禁先触发。
+        scope = ResearchScope(
+            target_domain="ikuai8.com",
+            included_subdomains=["cloud.ikuai8.com"],
+        )
 
         # 破坏性动词专用断言：DestructiveActionBlockedError
         with self.assertRaises(DestructiveActionBlockedError):
@@ -67,6 +72,8 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
         """【D6-4 契约】交战黑名单防线：注销、重启等排除路径必须被前置拦截"""
         scope = ResearchScope(
             target_domain="ikuai8.com",
+            # 精确主机授权语义：显式设置运行时子域范围，使排除路径门禁先触发。
+            included_subdomains=["cloud.ikuai8.com"],
             excluded_paths=["/admin/reboot", "/logout", "/danger/*"],
         )
 
@@ -91,13 +98,19 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
             authorization_id="AUTH-IKUAI-2026-001",
             target_domain="ikuai8.com",
             authorized_by="Security Team Lead",
-            authorized_at="2026-10-06T00:00:00Z",
-            valid_until="2026-10-07T00:00:00Z",
+            # 注：窗口已更新为当前 UTC 时间下有效、宽裕且确定的区间；
+            # 断言（合法授权顺利通过门禁）未改动。
+            authorized_at="2026-10-01T00:00:00Z",
+            valid_until="2027-10-01T00:00:00Z",
             engagement_type="READ_ONLY_CANARY",
             allow_destructive=False,
+            # 精确主机授权语义：cloud.ikuai8.com 必须同时列入记录的显式子域清单。
+            authorized_subdomains=["cloud.ikuai8.com"],
         )
         scope = ResearchScope(
             target_domain="ikuai8.com",
+            # 运行时范围同时包含该子域（授权范围与运行时范围取交集）。
+            included_subdomains=["cloud.ikuai8.com"],
             authorization_record=auth_record,
         )
 
@@ -136,6 +149,8 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
         )
         scope = ResearchScope(
             target_domain="ikuai8.com",
+            # 精确主机授权语义：显式设置运行时子域范围，使授权记录域名不匹配门禁触发。
+            included_subdomains=["cloud.ikuai8.com"],
             authorization_record=mismatched_auth,
         )
 
@@ -551,3 +566,178 @@ class LiveCanaryNegativeContractTests(unittest.TestCase):
             scope.allowed_methods,
             "只读金丝雀模板构造的生产 scope.allowed_methods 不得包含 DELETE",
         )
+
+    def test_07_expired_authorization_record_is_strictly_rejected(self) -> None:
+        """【D7-有效期契约·负向】授权失效时间 (valid_until) 已过：即使目标域名、GET 方法
+        及其他门禁条件均合法，RoE 门禁也必须拒绝请求。
+
+        使用静态、确定的历史时间值（2019/2020），不依赖真实当前时钟、不依赖真实目标、
+        不依赖任何外部网络或脆弱短时间窗口。其余条件全部合法（域名匹配、GET、外网主机），
+        唯一违规点为授权已过期。"""
+        expired_auth = CanaryAuthorizationRecord(
+            authorization_id="AUTH-EXPIRED-2026",
+            target_domain="ikuai8.com",
+            authorized_by="Security Team Lead",
+            authorized_at="2019-01-01T00:00:00Z",
+            valid_until="2020-01-01T00:00:00Z",
+            engagement_type="READ_ONLY_CANARY",
+            allow_destructive=False,
+        )
+        scope = ResearchScope(
+            target_domain="ikuai8.com",
+            authorization_record=expired_auth,
+        )
+
+        # 所有门禁条件均合法，仅 valid_until 已过 -> 必须抛出 AuthorizationPrerequisiteError。
+        # 使用授权根主机 URL，确保真正覆盖过期窗口而非被主机范围拒绝提前截断。
+        with self.assertRaises(AuthorizationPrerequisiteError):
+            RoEEnforcementGate.assert_allowed(
+                url="https://ikuai8.com/api/v1/version",
+                method="GET",
+                scope=scope,
+            )
+
+    def test_08_future_authorized_at_record_is_strictly_rejected(self) -> None:
+        """【D7-有效期契约·负向】若 authorized_at 定义为授权生效时间：尚未到达 authorized_at
+        的授权记录也必须被拒绝。即使 valid_until 尚未到达、目标域名与方法均合法。
+
+        使用静态、确定的未来时间值（2099），不依赖真实当前时钟、不依赖真实目标、
+        不依赖任何外部网络或脆弱短时间窗口。"""
+        not_yet_effective_auth = CanaryAuthorizationRecord(
+            authorization_id="AUTH-FUTURE-2026",
+            target_domain="ikuai8.com",
+            authorized_by="Security Team Lead",
+            authorized_at="2099-01-01T00:00:00Z",
+            valid_until="2099-12-31T00:00:00Z",
+            engagement_type="READ_ONLY_CANARY",
+            allow_destructive=False,
+        )
+        scope = ResearchScope(
+            target_domain="ikuai8.com",
+            authorization_record=not_yet_effective_auth,
+        )
+
+        # 所有门禁条件均合法，仅 authorized_at 未到 -> 必须抛出 AuthorizationPrerequisiteError。
+        # 使用授权根主机 URL，确保真正覆盖未生效窗口而非被主机范围拒绝提前截断。
+        with self.assertRaises(AuthorizationPrerequisiteError):
+            RoEEnforcementGate.assert_allowed(
+                url="https://ikuai8.com/api/v1/version",
+                method="GET",
+                scope=scope,
+            )
+
+    def test_read_only_canary_rejects_write_verbs_even_when_whitelisted(self) -> None:
+        """【READ-ONLY-METHOD-1 负向契约】READ_ONLY_CANARY 语义不变量：
+
+        即使调用方显式将 POST/PUT/PATCH/DELETE 写入 allowed_methods 白名单，
+        READ_ONLY_CANARY 授权语义也不应仅凭白名单配置就把这些写方法变成合法研究方法。
+
+        构造其余条件完全合法的授权记录：
+        - 目标域名在范围内（cloud.ikuai8.com 从属 ikuai8.com）；
+        - 授权有效期当前有效（闭区间窗口内）；
+        - 请求路径不在排除列表中；
+        - 仅 HTTP 方法与 READ_ONLY_CANARY 策略不相容。
+
+        通过 RoEEnforcementGate.assert_allowed() 直接验证，不发送任何 HTTP 请求。
+
+        预期：POST/PUT/PATCH/DELETE 均被拒绝（抛 RoEBoundaryViolationError，
+        其中 DELETE 为子类 DestructiveActionBlockedError）；GET 与 HEAD（硬上限内方法）
+        在白名单内时保持允许。"""
+        in_window_auth = CanaryAuthorizationRecord(
+            authorization_id="AUTH-RO-VERB-001",
+            target_domain="ikuai8.com",
+            authorized_by="Security Team Lead",
+            authorized_at="2026-10-01T00:00:00Z",
+            valid_until="2027-10-01T00:00:00Z",
+            engagement_type="READ_ONLY_CANARY",
+            allow_destructive=False,
+        )
+        scope = ResearchScope(
+            target_domain="ikuai8.com",
+            allowed_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+            authorization_record=in_window_auth,
+        )
+
+        # 使用授权根主机 URL，单独验证 READ_ONLY_CANARY 方法硬上限。
+        test_url = "https://ikuai8.com/api/v1/version"
+
+        # READ_ONLY_CANARY 必须拒绝的写方法集合：每种方法以独立 subTest 报告，
+        # 任一行失败均在子测试报告中单独定位，不互相掩盖。
+        write_methods = ["POST", "PUT", "PATCH", "DELETE"]
+        for m in write_methods:
+            with self.subTest(method=m):
+                with self.assertRaises(
+                    RoEBoundaryViolationError,
+                    msg=f"READ_ONLY_CANARY 应拒绝写方法 {m}，即使其在 allowed_methods 白名单中",
+                ):
+                    RoEEnforcementGate.assert_allowed(
+                        url=test_url,
+                        method=m,
+                        scope=scope,
+                    )
+
+        # GET 应保持现有允许行为（不抛异常）
+        with self.subTest(method="GET"):
+            RoEEnforcementGate.assert_allowed(
+                url=test_url,
+                method="GET",
+                scope=scope,
+            )
+
+        # HEAD 为 READ_ONLY_CANARY 硬上限内方法：在白名单内时允许通过
+        with self.subTest(method="HEAD"):
+            RoEEnforcementGate.assert_allowed(
+                url=test_url,
+                method="HEAD",
+                scope=scope,
+            )
+
+    # ---- 负向契约：未知/不支持的 engagement_type 必须由 RoE 门禁独立 Fail-Closed ----
+    # 即便调用方把写方法全部写入 allowed_methods，且授权记录时间窗口有效、域名在范围内，
+    # 非 READ_ONLY_CANARY 的显式授权类型也不得放行外部目标请求。
+    _UNSUPPORTED_ENGAGEMENT_TYPES = [
+        "",
+        "read_only_canary",
+        "READ_ONLY_CANARYY",
+        "FOO",
+        "FULL_ACCESS",
+    ]
+
+    def test_gate_rejects_unknown_engagement_type_for_external_target(self) -> None:
+        """【ENGAGEMENT-TYPE-FAIL-CLOSED 负向契约】RoEEnforcementGate 必须独立拒绝
+        未知或不支持的 engagement_type，不能只依赖 loader 的校验。
+
+        构造其余条件全部合法（域名在范围内、窗口 2026-2027 有效、路径未排除）但
+        engagement_type 为不支持值的授权记录，并显式将 POST/PUT/PATCH/DELETE 写入
+        allowed_methods；门禁仍须抛 AuthorizationPrerequisiteError 拒绝外部执行。"""
+        for et in self._UNSUPPORTED_ENGAGEMENT_TYPES:
+            with self.subTest(engagement_type=et):
+                unknown_auth = CanaryAuthorizationRecord(
+                    authorization_id="AUTH-UNKNOWN-001",
+                    target_domain="ikuai8.com",
+                    authorized_by="Security Team Lead",
+                    authorized_at="2026-10-01T00:00:00Z",
+                    valid_until="2027-10-01T00:00:00Z",
+                    engagement_type=et,
+                    allow_destructive=True,
+                )
+                scope = ResearchScope(
+                    target_domain="ikuai8.com",
+                    # 显式设置运行时子域范围，使请求先通过运行时范围检查，
+                    # 再验证未知/不支持 engagement_type 的最终 Fail-Closed 拒绝。
+                    included_subdomains=["cloud.ikuai8.com"],
+                    allowed_methods=[
+                        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
+                    ],
+                    authorization_record=unknown_auth,
+                )
+                test_url = "https://cloud.ikuai8.com/api/v1/version"
+                # 写方法必须被拒，不依赖具体动词
+                for m in ("POST", "PUT", "PATCH", "DELETE"):
+                    with self.subTest(method=m):
+                        with self.assertRaises(AuthorizationPrerequisiteError):
+                            RoEEnforcementGate.assert_allowed(
+                                url=test_url,
+                                method=m,
+                                scope=scope,
+                            )

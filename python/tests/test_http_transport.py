@@ -88,3 +88,87 @@ class TestHttpTransport(unittest.TestCase):
             # 3. 验证 .options()
             res_opt = self.transport.options(f"{fixture.base_url}/ok")
             self.assertIsInstance(res_opt.status_code, int)
+
+    def test_05_unauthorized_external_rejected_before_subprocess(self) -> None:
+        """【契约 5】未授权外部目标在物理 subprocess.run 之前由 RoE 门禁拒绝。
+
+        使用真实 HttpTransport → CurlToolAdapter.execute 调用链（不 mock RoE
+        EnforcementGate、不替换 HttpTransport/CurlToolAdapter），仅在物理
+        subprocess 边界注入拦截器。example.test 仅作字符串，不解析、不出网。
+        """
+        from unittest import mock
+        from axiom.brain.scope import ResearchScope, AuthorizationPrerequisiteError
+        from axiom.tools import curl_adapter
+
+        scope = ResearchScope(
+            target_domain="example.test",
+            allowed_methods=["GET"],
+            authorization_record=None,
+        )
+        transport = HttpTransport(scope=scope, default_timeout=5)
+
+        with mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+            with self.assertRaises(AuthorizationPrerequisiteError):
+                transport.request("GET", "https://example.test/")
+
+        # 门禁必须在物理发包前拒绝：subprocess.run 永不被调用
+        run_mock.assert_not_called()
+
+    def test_06_fail_closed_authorization_branches_rejected_before_subprocess(self) -> None:
+        """【契约 6】各类 fail-closed 授权分支在物理 subprocess.run 之前由 RoE 门禁拒绝。
+
+        补全传输层（真实 HttpTransport + 拦截 subprocess.run）尚未覆盖、而
+        仅存在于门禁单元测试（test_host_scope / test_G / test_K / test_I）的分支：
+        - 未授权子域名（OutOfScopeError）；
+        - 授权时间窗口过期（AuthorizationPrerequisiteError）；
+        - 不支持的 engagement_type（AuthorizationPrerequisiteError）；
+        - READ_ONLY_CANARY 下破坏性 DELETE（DestructiveActionBlockedError）。
+
+        仅 mock 物理 subprocess 边界；不 mock RoEEnforcementGate；不替换
+        HttpTransport/CurlToolAdapter。example.test 仅作字符串，不解析、不出网。
+        """
+        from unittest import mock
+        from axiom.brain.scope import (
+            AuthorizationPrerequisiteError,
+            CanaryAuthorizationRecord,
+            DestructiveActionBlockedError,
+            OutOfScopeError,
+            ResearchScope,
+        )
+        from axiom.tools import curl_adapter
+
+        cases = [
+            ("unauthorized_subdomain",
+             ResearchScope(target_domain="example.test", allowed_methods=["GET"], authorization_record=None),
+             "GET", "https://evil.example.test/", OutOfScopeError),
+            ("expired_window",
+             ResearchScope(target_domain="example.test", allowed_methods=["GET"],
+                           authorization_record=CanaryAuthorizationRecord(
+                               authorization_id="AUTH-EXPIRED", target_domain="example.test",
+                               authorized_by="fixture", authorized_at="2020-01-01T00:00:00Z",
+                               valid_until="2020-01-02T00:00:00Z", engagement_type="READ_ONLY_CANARY")),
+             "GET", "https://example.test/", AuthorizationPrerequisiteError),
+            ("unsupported_engagement_type",
+             ResearchScope(target_domain="example.test", allowed_methods=["GET"],
+                           authorization_record=CanaryAuthorizationRecord(
+                               authorization_id="AUTH-BADTYPE", target_domain="example.test",
+                               authorized_by="fixture", authorized_at="2026-01-01T00:00:00Z",
+                               valid_until="2027-01-01T00:00:00Z", engagement_type="FULL_ACCESS")),
+             "GET", "https://example.test/", AuthorizationPrerequisiteError),
+            ("destructive_method_read_only",
+             ResearchScope(target_domain="example.test", allowed_methods=["GET", "DELETE"],
+                           authorization_record=CanaryAuthorizationRecord(
+                               authorization_id="AUTH-RO", target_domain="example.test",
+                               authorized_by="fixture", authorized_at="2026-01-01T00:00:00Z",
+                               valid_until="2027-01-01T00:00:00Z", engagement_type="READ_ONLY_CANARY")),
+             "DELETE", "https://example.test/", DestructiveActionBlockedError),
+        ]
+
+        for label, scope, method, url, expected_exc in cases:
+            with self.subTest(case=label):
+                transport = HttpTransport(scope=scope, default_timeout=5)
+                with mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+                    with self.assertRaises(expected_exc):
+                        transport.request(method, url)
+                # 门禁必须在物理发包前拒绝：subprocess.run 永不被调用
+                run_mock.assert_not_called()

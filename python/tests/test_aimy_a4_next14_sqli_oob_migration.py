@@ -50,6 +50,8 @@ import urllib.parse
 
 import pytest
 
+from aimy_ref_loader import require_aimy_source
+
 # Import an already-migrated canonical detector FIRST to fully initialize the
 # axiom package graph and avoid the transport<->curl_adapter<->brain circular
 # import at collection (same ordering as the A4-02 execution-boundary contract).
@@ -68,7 +70,7 @@ from axiom.tools.contracts import (  # noqa: F401
 # Pre-migration Aimy source snapshot (archaeology baseline).
 # ---------------------------------------------------------------------------
 PINNED_SHA256 = "430ac7cb3ff6615fbfdb2446fe33ebfec908e93b9848def8ab5b5c9cc1eae71a"
-AIMY_SRC_PATH = "/tmp/aimy-ext/tools/sqli_oob.py"
+AIMY_SRC_PATH = require_aimy_source("tools/sqli_oob.py")
 
 
 # ===========================================================================

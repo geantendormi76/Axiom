@@ -46,6 +46,8 @@ import types
 
 import pytest
 
+from aimy_ref_loader import require_aimy_source
+
 # ---------------------------------------------------------------------------
 # Canonical Axiom execution-boundary imports (the contract surface)
 # ---------------------------------------------------------------------------
@@ -65,7 +67,7 @@ from axiom.tools.contracts import (  # noqa: F401
 # ---------------------------------------------------------------------------
 # Source identity
 # ---------------------------------------------------------------------------
-AIMY_SRC_PATH = "/tmp/aimy-ext/tools/sqli_oob.py"
+AIMY_SRC_PATH = require_aimy_source("tools/sqli_oob.py")
 AIMY_SHA256 = "430ac7cb3ff6615fbfdb2446fe33ebfec908e93b9848def8ab5b5c9cc1eae71a"
 
 # clause-id -> classification intent (written at runtime to the results file)

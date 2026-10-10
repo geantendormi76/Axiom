@@ -23,16 +23,27 @@ import types
 
 import pytest
 
-AIMY_REF_PATH = os.environ.get(
-    "AIMY_REF_PATH", "/tmp/aimy-ext"
+from aimy_ref_loader import (
+    aimy_source_path,
+    resolve_aimy_root,
 )
+
+AIMY_REF_PATH = resolve_aimy_root()
+
+if not os.path.isdir(AIMY_REF_PATH):
+    raise FileNotFoundError(
+        "Aimy reference source root not found: %s\n"
+        "Set the environment variable AIMY_REFERENCE_ROOT to the locked Aimy "
+        "checkout root (e.g. /home/zhz/sources/aimy-skill)."
+        % AIMY_REF_PATH
+    )
 
 # ---------------------------------------------------------------------------
 # Aimy reference loader (isolated, offline)
 # ---------------------------------------------------------------------------
 def _load_aimy(modname: str, relpath: str):
     """Load a single Aimy source file as a standalone module (no package chain)."""
-    path = os.path.join(AIMY_REF_PATH, relpath)
+    path = aimy_source_path(relpath)
     if not os.path.isfile(path):
         return None
     # stub the only external Aimy dependency used by semantic_diff

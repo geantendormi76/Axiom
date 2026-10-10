@@ -79,4 +79,8 @@
   - `ikuai8.com` 在仓库中仅作为测试用例参考，其真实授权状态属于**外部前置依赖 (`[EXTERNAL AUTHORIZATION REQUIRED]`)**，不能视为代码已证明的事实；
   - 破坏性操作受 RoE 策略严格管控（“除非当前策略显式授权，否则默认拦截”），而非全局死锁。
 - **符合性缺口**：无。
+- **补充契约**：授权有效期窗口铁律见 ADR 0008 (`0008-authorization-effectiveness-window.md`)，作为 D7 版本化补充契约已在 `RoEEnforcementGate` 落地。
+- **补充契约**：READ_ONLY_CANARY 只读方法硬上限见 ADR 0009 (`0009-read-only-canary-method-policy.md`)，作为 D7 版本化补充契约已在 `RoEEnforcementGate` 落地。
+- **补充契约**：生产外部授权类型白名单与失败关闭契约见 ADR 0010 (`0010-authorization-engagement-type-whitelist.md`)，作为 D7 版本化补充契约已在 `load_authorization_record()` 与 `RoEEnforcementGate` 落地。
+- **补充契约**：主机授权范围精确匹配铁律见 ADR 0011 (`0011-host-scope-exact-match.md`)，作为 D7 版本化补充契约已在 `CanaryAuthorizationRecord` 与 `RoEEnforcementGate` 落地；主域授权默认只覆盖精确主机，子域须显式授权。
 

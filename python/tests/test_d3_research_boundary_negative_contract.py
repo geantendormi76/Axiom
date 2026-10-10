@@ -39,8 +39,9 @@ class D3ResearchBoundaryNegativeContractTests(unittest.TestCase):
             authorization_id="AUTH-TEST-FIXTURE",
             target_domain="target.local",
             authorized_by="test-fixture",
-            authorized_at="2026-10-06T00:00:00Z",
-            valid_until="2026-10-07T00:00:00Z",
+            # 窗口已更新为当前 UTC 时间下有效、宽裕且确定的区间；断言未改动。
+            authorized_at="2026-10-01T00:00:00Z",
+            valid_until="2027-10-01T00:00:00Z",
         )
         self.scope = ResearchScope(target_domain="target.local", authorization_record=auth_record)
         self.endpoint_id = "GET:/api/v1/users"
