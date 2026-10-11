@@ -117,6 +117,10 @@ from axiom.brain.canary_finding_promotion import (  # noqa: F401
     FindingPromotionDecision,
     FindingPromotionBoundary,
 )
+from axiom.brain.canary_finding_promotion_handoff import (  # noqa: F401
+    PromotionHandoffRef,
+    FindingPromotionHandoffBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -160,6 +164,7 @@ class CanaryRuntimeBoundary:
         "_evidence_commit_boundary",
         "_finding_projection_boundary",
         "_finding_promotion_boundary",
+        "_finding_promotion_handoff_boundary",
     )
 
     def __init__(
@@ -181,6 +186,7 @@ class CanaryRuntimeBoundary:
         evidence_commit_boundary: Optional[EvidenceCommitBoundary] = None,
         finding_projection_boundary: Optional[FindingProjectionBoundary] = None,
         finding_promotion_boundary: Optional[FindingPromotionBoundary] = None,
+        finding_promotion_handoff_boundary: Optional[FindingPromotionHandoffBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -238,6 +244,12 @@ class CanaryRuntimeBoundary:
         # 不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
         # 缺省 None -> prepare_finding_promotion Fail-Closed Block。
         self._finding_promotion_boundary = finding_promotion_boundary
+        # 可选 finding promotion handoff boundary（FindingPromotionDecision →
+        # PromotionHandoffRef，只建交接引用（PROMOTION_READY != Finding），不既接 PromotionGate；
+        # 不既接 IndependentVerifier；不创建真实 Finding / 不调用 FindingStore；不进入
+        # Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
+        # 缺省 None -> prepare_promotion_handoff Fail-Closed Block。
+        self._finding_promotion_handoff_boundary = finding_promotion_handoff_boundary
 
     def finalize(
         self,
@@ -660,4 +672,31 @@ class CanaryRuntimeBoundary:
             status="BLOCK",
             reason=reason,
             verifier_required=True,
+        )
+
+    def prepare_promotion_handoff(self, promotion_decision: Any) -> PromotionHandoffRef:
+        """finding promotion 交接：FindingPromotionDecision → PromotionHandoffRef
+        （FindingPromotionHandoffBoundary 契约）。
+
+        此模块只是交接边界（handoff boundary），不实现 verifier / gate / finding creation / promotion。
+        依赖方向：RuntimeBoundary → FindingPromotionHandoffBoundary。
+        Controller 不直接 import canary_finding_promotion_handoff 模块（仅委托 RuntimeBoundary；
+        不直接调用 handoff boundary；不既接 PromotionGate / IndependentVerifier；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不进入 Bounty Submission；
+        不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）。
+
+        Fail-Closed：
+          - 未配 finding_promotion_handoff_boundary → PromotionHandoffRef(BLOCK)。
+          - 缺 promotion_decision / status != PROMOTION_READY / candidate_id 缺失 → BLOCK。
+        """
+        if self._finding_promotion_handoff_boundary is None:
+            return self._finding_promotion_handoff_block("no finding promotion handoff boundary wired")
+        return self._finding_promotion_handoff_boundary.evaluate(promotion_decision)
+
+    def _finding_promotion_handoff_block(self, reason: str) -> PromotionHandoffRef:
+        """Fail-Closed：构造一个 BLOCK 交接引用。"""
+        return PromotionHandoffRef(
+            candidate_id="",
+            handoff_status="BLOCK",
+            reason=reason,
         )

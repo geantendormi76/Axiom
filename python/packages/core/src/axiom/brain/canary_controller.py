@@ -484,6 +484,19 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_finding_promotion(candidate_ref)
 
+    def prepare_promotion_handoff(self, promotion_decision: Any) -> Any:
+        """finding promotion 交接：FindingPromotionDecision → PromotionHandoffRef
+        （FindingPromotionHandoffBoundary 契约，委托 RuntimeBoundary）。
+
+        此模块只是交接边界（handoff boundary），不实现 verifier / gate / finding creation / promotion。
+        Controller -> RuntimeBoundary → FindingPromotionHandoffBoundary
+        （Controller 不直接 import canary_finding_promotion_handoff 模块，避免反向/旁路依赖；
+        不直接调用 handoff boundary；不既接 PromotionGate / IndependentVerifier；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不进入 Bounty Submission；
+        不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）。
+        """
+        return self._runtime_boundary.prepare_promotion_handoff(promotion_decision)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
