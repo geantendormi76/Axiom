@@ -425,6 +425,17 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_runtime_execution(request)
 
+    def prepare_execution_outcome(self, runtime_execution_record: Any) -> Any:
+        """执行结果记录：RuntimeExecutionRecord -> ExecutionOutcomeRecord（ExecutionOutcomeBuilder
+        契约，委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> ExecutionOutcomeBuilder
+        （Controller 不直接 import canary_execution_outcome 模块，避免反向/旁路依赖；
+        不直接调用 builder；不实现真实 Runner；不生成 Finding；不调用 EvidenceFinalizer；
+        不触网 / 不读取 configs/local / 不修改 evidence / 不提交 bounty）。
+        """
+        return self._runtime_boundary.prepare_execution_outcome(runtime_execution_record)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

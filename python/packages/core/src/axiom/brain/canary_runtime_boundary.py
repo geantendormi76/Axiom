@@ -92,6 +92,10 @@ from axiom.brain.canary_runtime_executor import (  # noqa: F401
     RuntimeExecutionRecord,
     ControlledRuntimeExecutor,
 )
+from axiom.brain.canary_execution_outcome import (  # noqa: F401
+    ExecutionOutcomeRecord,
+    ExecutionOutcomeBuilder,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -130,6 +134,7 @@ class CanaryRuntimeBoundary:
         "_controlled_execution_gate",
         "_execution_runner_adapter",
         "_runtime_executor",
+        "_execution_outcome_builder",
     )
 
     def __init__(
@@ -146,6 +151,7 @@ class CanaryRuntimeBoundary:
         controlled_execution_gate: Optional[ControlledExecutionGate] = None,
         execution_runner_adapter: Optional[ExecutionRunnerAdapter] = None,
         runtime_executor: Optional[ControlledRuntimeExecutor] = None,
+        execution_outcome_builder: Optional[ExecutionOutcomeBuilder] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -178,6 +184,10 @@ class CanaryRuntimeBoundary:
         # 只建骨架，不连接真实目标 / 不实现真实 Runner）；缺省 None -> prepare_runtime_execution
         # Fail-Closed Block。
         self._runtime_executor = runtime_executor
+        # 可选 execution outcome builder（RuntimeExecutionRecord -> ExecutionOutcomeRecord，
+        # 只建执行结果边界，不连接真实 Runner / 不生成 Finding / 不调用 EvidenceFinalizer）；
+        # 缺省 None -> prepare_execution_outcome Fail-Closed Block。
+        self._execution_outcome_builder = execution_outcome_builder
 
     def finalize(
         self,
@@ -463,4 +473,33 @@ class CanaryRuntimeBoundary:
             finished_at="",
             result_ref=None,
             receipt_ref=None,
+        )
+
+    def prepare_execution_outcome(self, runtime_execution_record: Any) -> ExecutionOutcomeRecord:
+        """执行结果记录：RuntimeExecutionRecord -> ExecutionOutcomeRecord（ExecutionOutcomeBuilder 契约）。
+
+        依赖方向：RuntimeBoundary -> ExecutionOutcomeBuilder。
+        Controller 不直接 import canary_execution_outcome 模块（仅委托 RuntimeBoundary；
+        不直接调用 builder；不实现真实 Runner；不生成 Finding；不调用 EvidenceFinalizer；
+        不触网 / 不读取 configs/local / 不修改 evidence）。
+
+        Fail-Closed：
+          - 未配 execution_outcome_builder -> ExecutionOutcomeRecord(BLOCK)。
+          - 缺 runtime record / status != EXECUTION_READY / execution_id 缺失 → BLOCK。
+        """
+        if self._execution_outcome_builder is None:
+            return self._execution_outcome_block("no execution outcome builder wired")
+        return self._execution_outcome_builder.build(runtime_execution_record)
+
+    def _execution_outcome_block(self, reason: str) -> ExecutionOutcomeRecord:
+        """Fail-Closed：构造一个 BLOCK 执行结果记录。"""
+        return ExecutionOutcomeRecord(
+            execution_id="",
+            execution_status="",
+            target_scope="",
+            observations_ref=None,
+            evidence_ref=None,
+            created_at="",
+            status="BLOCK",
+            reason=reason,
         )
