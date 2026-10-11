@@ -354,6 +354,16 @@ class CanaryController:
         """
         return self._runtime_boundary.finalize_execution(request)
 
+    def submit_execution(self, request: Any) -> Any:
+        """ExecutionRequest -> Lifecycle -> finalize_execution -> SubmissionPackageRef（委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> ExecutionLifecycleGuard / ExecutionAdapter /
+        ExecutionReceiptBuilder / SubmissionBoundary
+        （Controller 不直接 import canary_execution_lifecycle / canary_submission_boundary，
+        避免反向/旁路依赖；不直接调用 Runner；submission 仅建立 contract/ref，不调用外部平台）。
+        """
+        return self._runtime_boundary.submit_execution(request)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

@@ -60,6 +60,19 @@ from axiom.brain.canary_execution_receipt import (
     EvidenceReceipt,
     ExecutionReceiptBuilder,
 )
+from axiom.brain.canary_execution_lifecycle import (  # noqa: F401
+    LIFECYCLE_BLOCKED,
+    LIFECYCLE_COMPLETED,
+    LIFECYCLE_EXECUTING,
+    LIFECYCLE_SUBMITTED,
+    ExecutionLifecycleGuard,
+)
+from axiom.brain.canary_submission_boundary import (  # noqa: F401
+    SUBMISSION_BLOCKED,
+    SUBMISSION_PREPARED,
+    SubmissionBoundary,
+    SubmissionPackageRef,
+)
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
 from axiom.brain.canary_evidence_finalizer import EvidenceFinalizer
@@ -82,7 +95,15 @@ class CanaryRuntimeBoundary:
     支持依赖注入（finalizer/binding/store），便于测试与替换后端。
     """
 
-    __slots__ = ("_finalizer", "_binding", "_store", "_execution_adapter", "_receipt_builder")
+    __slots__ = (
+        "_finalizer",
+        "_binding",
+        "_store",
+        "_execution_adapter",
+        "_receipt_builder",
+        "_lifecycle_guard",
+        "_submission_boundary",
+    )
 
     def __init__(
         self,
@@ -91,6 +112,8 @@ class CanaryRuntimeBoundary:
         store: Optional[EvidenceBindingStore] = None,
         execution_adapter: Optional[ExecutionRunnerAdapter] = None,
         receipt_builder: Optional[ExecutionReceiptBuilder] = None,
+        lifecycle_guard: Optional[ExecutionLifecycleGuard] = None,
+        submission_boundary: Optional[SubmissionBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -100,6 +123,11 @@ class CanaryRuntimeBoundary:
         # 可选 receipt builder（ExecutionContractRef -> AuthorizationBinding -> EvidenceReceipt）；
         # 缺省 ExecutionReceiptBuilder()。
         self._receipt_builder = receipt_builder or ExecutionReceiptBuilder()
+        # 可选 lifecycle guard（仅正向、不可回退的执行生命周期转移）；缺省 ExecutionLifecycleGuard()。
+        self._lifecycle_guard = lifecycle_guard or ExecutionLifecycleGuard()
+        # 可选 submission boundary（ExecutionReceipt -> SubmissionPackageRef，仅建立 contract/ref）；
+        # 缺省 SubmissionBoundary()。
+        self._submission_boundary = submission_boundary or SubmissionBoundary()
 
     def finalize(
         self,
@@ -199,3 +227,50 @@ class CanaryRuntimeBoundary:
                 reason=f"authorization failed: {getattr(authorization, 'reason', '')}",
             )
         return self._receipt_builder.receipt(authorization)
+
+    def submit_execution(self, request: Optional[ExecutionRequest]) -> SubmissionPackageRef:
+        """ExecutionRequest -> Lifecycle -> finalize_execution -> SubmissionPackageRef。
+
+        依赖方向：RuntimeBoundary -> ExecutionLifecycleGuard / ExecutionAdapter /
+        ExecutionReceiptBuilder / SubmissionBoundary。
+        Controller 不直接 import lifecycle/submission 模块（仅委托 RuntimeBoundary；不直接调用 Runner）。
+
+        闭环：STARTED -> EXECUTING -> [finalize_execution] -> COMPLETED -> [submission] -> SUBMITTED。
+
+        Fail-Closed：
+          - 未配 execution_adapter -> SubmissionPackageRef(BLOCK)。
+          - receipt 未就绪 / submission 失败 -> Lifecycle 转 BLOCKED + SubmissionPackageRef(BLOCK)。
+        """
+        if self._execution_adapter is None:
+            return self._submission_block("no execution adapter wired")
+        # STARTED -> EXECUTING
+        lifecycle = self._lifecycle_guard.create(request)
+        lifecycle = self._lifecycle_guard.transition(lifecycle, LIFECYCLE_EXECUTING)
+        # finalize -> receipt
+        receipt = self.finalize_execution(request)
+        if getattr(receipt, "status", "") != "RECEIPT_READY":
+            self._lifecycle_guard.transition(lifecycle, LIFECYCLE_BLOCKED)
+            return self._submission_block(f"receipt not ready: {getattr(receipt, 'reason', '')}")
+        # EXECUTING -> COMPLETED
+        lifecycle = self._lifecycle_guard.transition(lifecycle, LIFECYCLE_COMPLETED)
+        # submission (仅建立 contract/ref，不调用外部平台)
+        submission = self._submission_boundary.prepare(receipt, request.target_scope)
+        if getattr(submission, "status", "") != SUBMISSION_PREPARED:
+            self._lifecycle_guard.transition(lifecycle, LIFECYCLE_BLOCKED)
+            return self._submission_block(f"submission failed: {getattr(submission, 'reason', '')}")
+        # COMPLETED -> SUBMITTED
+        self._lifecycle_guard.transition(lifecycle, LIFECYCLE_SUBMITTED)
+        return submission
+
+    def _submission_block(self, reason: str) -> SubmissionPackageRef:
+        """Fail-Closed：构造一个 BLOCK submission package ref。"""
+        return SubmissionPackageRef(
+            submission_id="",
+            receipt_id="",
+            contract_id="",
+            target_scope="",
+            authorized_reference="",
+            platform_ref=None,
+            status=SUBMISSION_BLOCKED,
+            reason=reason,
+        )
