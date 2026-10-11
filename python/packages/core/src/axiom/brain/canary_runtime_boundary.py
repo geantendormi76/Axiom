@@ -109,6 +109,10 @@ from axiom.brain.canary_evidence_commit import (  # noqa: F401
     EvidenceCommitRef,
     EvidenceCommitBoundary,
 )
+from axiom.brain.canary_finding_projection import (  # noqa: F401
+    FindingCandidateRef,
+    FindingProjectionBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -150,6 +154,7 @@ class CanaryRuntimeBoundary:
         "_execution_outcome_builder",
         "_evidence_finalizer",
         "_evidence_commit_boundary",
+        "_finding_projection_boundary",
     )
 
     def __init__(
@@ -169,6 +174,7 @@ class CanaryRuntimeBoundary:
         execution_outcome_builder: Optional[ExecutionOutcomeBuilder] = None,
         evidence_finalizer: Optional[FinalizationFinalizer] = None,
         evidence_commit_boundary: Optional[EvidenceCommitBoundary] = None,
+        finding_projection_boundary: Optional[FindingProjectionBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -215,6 +221,11 @@ class CanaryRuntimeBoundary:
         # 不提交 bounty；不触发真实 Canary）；缺省 None -> prepare_evidence_commit
         # Fail-Closed Block。
         self._evidence_commit_boundary = evidence_commit_boundary
+        # 可选 finding projection boundary（EvidenceCommitRef → FindingCandidateRef，
+        # 只建投影引用（Candidate != Finding），不生成正式 Finding / 不调用 FindingStore；
+        # 不进入 Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
+        # 缺省 None -> prepare_finding_projection Fail-Closed Block。
+        self._finding_projection_boundary = finding_projection_boundary
 
     def finalize(
         self,
@@ -580,6 +591,33 @@ class CanaryRuntimeBoundary:
         return EvidenceCommitRef(
             commit_id="",
             evidence_ref="",
+            status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_finding_projection(self, commit_ref: Any) -> FindingCandidateRef:
+        """finding 投影：EvidenceCommitRef → FindingCandidateRef（FindingProjectionBoundary 契约）。
+
+        Candidate != Finding：只产生投影引用，不生成正式 Finding。
+        依赖方向：RuntimeBoundary → FindingProjectionBoundary。
+        Controller 不直接 import canary_finding_projection 模块（仅委托 RuntimeBoundary；
+        不直接调用 projection boundary；不生成正式 Finding / 不调用 FindingStore / 不 persist()；
+        不进入 Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）。
+
+        Fail-Closed：
+          - 未配 finding_projection_boundary → FindingCandidateRef(BLOCK)。
+          - 缺 commit_ref / status != COMMIT_READY / execution_id 缺失 → BLOCK。
+        """
+        if self._finding_projection_boundary is None:
+            return self._finding_projection_block("no finding projection boundary wired")
+        return self._finding_projection_boundary.project(commit_ref)
+
+    def _finding_projection_block(self, reason: str) -> FindingCandidateRef:
+        """Fail-Closed：构造一个 BLOCK 候选引用。"""
+        return FindingCandidateRef(
+            candidate_id="",
+            evidence_ref="",
+            execution_id="",
             status="BLOCK",
             reason=reason,
         )
