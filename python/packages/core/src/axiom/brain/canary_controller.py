@@ -120,6 +120,9 @@ class GateContext:
 
 GateCallable = Callable[[GateContext], GateDecision]
 
+# 未接线哨兵：resolve(name) 返回此对象表示该 gate / adapter 未注入。
+_UNWIRED_GATE = object()
+
 
 class CanaryController:
     """Phase 6 Canary 最编程排层骨架：纯状态机，不执行任何 I/O。"""
@@ -189,26 +192,30 @@ class CanaryController:
         """固定 Gate Chain 调用顺序（只读）。"""
         return GATE_ORDER
 
-    def evaluate(self, context: GateContext) -> GateOutcome:
+    def _run_chain(self, context: GateContext, resolve: Callable[[str], Any]) -> GateOutcome:
         """
-        按固定顺序调用被注入的 Gate Chain，返回 ALLOW / BLOCK 聚合判定。
+        Gate Chain 共享执行体（gate 注入与 adapter_bundle 共用）。
+
+        resolve(name) -> GateDecision | _UNWIRED_GATE：
+          - 返回 _UNWIRED_GATE → 该 gate/adapter 未接线 → Fail-Closed BLOCK。
+          - 返回 GateDecision → 经 AT27 AuditAdapter 记录为结构化审计事件。
 
         语义:
-          - 任一 gate passed == False → 短路返回 BLOCK，block_reason 记录失败原因；
+          - 任一 decision.passed == False → 短路返回 BLOCK，block_reason 记录失败原因；
             后续 gate 不再调用（short-circuit）。
-          - 任一 gate 未注入（未接线）→ Fail-Closed BLOCK。
-          - 全部 gate 通过 → ALLOW。
+          - 任一 gate/adapter 未接线（_UNWIRED_GATE）→ Fail-Closed BLOCK。
+          - 全部通过 → ALLOW。
 
         纯内存操作：不读文件、不打开 socket、不修改 context.finding / verdict、
-        不创建 authorization 文件。Controller 不实现任何 gate 判定逻辑（逻辑由注入的 gate 提供）。
+        不创建 authorization 文件。Controller 不实现任何 gate/adapter 判定逻辑。
         """
         # 单次 Gate Chain 调度的审计事件轨迹（Fail-Closed 语义）。
         self.audit_events = []
         evaluated: list[str] = []
         for name in GATE_ORDER:
-            gate = self._gates.get(name)
-            if gate is None:
-                # 未接线 gate 未产生决策 -> adapter Fail-Closed 事件 (BLOCK / missing gate decision)。
+            decision = resolve(name)
+            if decision is _UNWIRED_GATE:
+                # 未接线 gate/adapter 未产生决策 -> Audit Adapter Fail-Closed 事件。
                 self.audit_events.append(self._audit_adapter.record(None))
                 outcome = GateOutcome(
                     verdict="BLOCK",
@@ -217,7 +224,6 @@ class CanaryController:
                 )
                 self._record(outcome)
                 return outcome
-            decision = gate(context)
             evaluated.append(name)
             # 每次 gate 决策 -> 结构化 Audit Decision Record（GateDecision -> Audit Adapter -> Event）。
             self.audit_events.append(self._audit_adapter.record(decision))
@@ -232,6 +238,46 @@ class CanaryController:
         outcome = GateOutcome(verdict="ALLOW", gates_evaluated=tuple(evaluated))
         self._record(outcome)
         return outcome
+
+    def evaluate(
+        self,
+        context: GateContext,
+        gates: Optional[dict[str, GateCallable]] = None,
+        adapter_bundle: Optional[dict[str, "GateAdapter"]] = None,
+    ) -> GateOutcome:
+        """
+        按固定 GATE_ORDER 调用 Gate Chain，返回 ALLOW / BLOCK 聚合判定。
+
+        双入口兼容：
+          - adapter_bundle 提供时：按 GATE_ORDER 调用 adapter.evaluate(context)。
+          - 否则：保持原 gates 注入兼容（gates 形参优先，缺省回退 self._gates）。
+
+        不变量：
+          - 顺序恒由 Controller 固定（GATE_ORDER），调用方不得篡改。
+          - 任一 gate/adapter passed == False → 短路 BLOCK。
+          - 任一 gate/adapter 未接线 → Fail-Closed BLOCK。
+          - 所有决策继续经 AT27 AuditAdapter 产生 audit_events（禁止绕过）。
+          - adapter 不改变 verdict（判定由被委托的已有能力提供）。
+
+        纯内存操作：不读文件、不打开 socket、不修改 context.finding / verdict、
+        不创建 authorization 文件。Controller 不实现任何 gate/adapter 判定逻辑。
+        """
+        if adapter_bundle:
+            bundle = adapter_bundle if isinstance(adapter_bundle, dict) else {}
+
+            def _resolve_by_adapter(name: str) -> Any:
+                adapter = bundle.get(name)
+                return adapter.evaluate(context) if adapter is not None else _UNWIRED_GATE
+
+            return self._run_chain(context, _resolve_by_adapter)
+
+        gate_map = gates if gates is not None else self._gates
+
+        def _resolve_by_gate(name: str) -> Any:
+            gate = gate_map.get(name)
+            return gate(context) if gate is not None else _UNWIRED_GATE
+
+        return self._run_chain(context, _resolve_by_gate)
 
     def _record(self, outcome: GateOutcome) -> None:
         self.last_outcome = outcome
