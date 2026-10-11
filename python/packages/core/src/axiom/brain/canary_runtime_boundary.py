@@ -96,6 +96,15 @@ from axiom.brain.canary_execution_outcome import (  # noqa: F401
     ExecutionOutcomeRecord,
     ExecutionOutcomeBuilder,
 )
+from axiom.brain.canary_evidence_finalization import (  # noqa: F401
+    EvidenceFinalizationRecord,
+    EvidenceFinalizationRequest,
+    EVIDENCE_READY,
+    # 证据最终化 finalizer（canary_evidence_finalization，非 canary_evidence_finalizer 的
+    # 真实 EvidenceFinalizer 原语）；为避免与第 90 行真实 EvidenceFinalizer 同名 shadowing，
+    # 显式别名 FinalizationFinalizer。
+    EvidenceFinalizer as FinalizationFinalizer,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -135,6 +144,7 @@ class CanaryRuntimeBoundary:
         "_execution_runner_adapter",
         "_runtime_executor",
         "_execution_outcome_builder",
+        "_evidence_finalizer",
     )
 
     def __init__(
@@ -152,6 +162,7 @@ class CanaryRuntimeBoundary:
         execution_runner_adapter: Optional[ExecutionRunnerAdapter] = None,
         runtime_executor: Optional[ControlledRuntimeExecutor] = None,
         execution_outcome_builder: Optional[ExecutionOutcomeBuilder] = None,
+        evidence_finalizer: Optional[FinalizationFinalizer] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -188,6 +199,11 @@ class CanaryRuntimeBoundary:
         # 只建执行结果边界，不连接真实 Runner / 不生成 Finding / 不调用 EvidenceFinalizer）；
         # 缺省 None -> prepare_execution_outcome Fail-Closed Block。
         self._execution_outcome_builder = execution_outcome_builder
+        # 可选 evidence finalizer（ExecutionOutcomeRecord → EvidenceFinalizationRecord，
+        # 只建证据最终化边界，不修改既有 evidence binding/finalizer 原语；不生成 Finding；
+        # 不提交 bounty；不触网 / 不读取 configs/local）；缺省 None -> finalize_evidence
+        # Fail-Closed Block。
+        self._evidence_finalizer = evidence_finalizer
 
     def finalize(
         self,
@@ -502,4 +518,31 @@ class CanaryRuntimeBoundary:
             created_at="",
             status="BLOCK",
             reason=reason,
+        )
+
+    def finalize_evidence(self, execution_outcome: Any) -> EvidenceFinalizationRecord:
+        """证据最终化：ExecutionOutcomeRecord → EvidenceFinalizationRecord（EvidenceFinalizer 契约）。
+
+        依赖方向：RuntimeBoundary → EvidenceFinalizer。
+        Controller 不直接 import canary_evidence_finalization 模块（仅委托 RuntimeBoundary；
+        不直接调用 finalizer；不生成 Finding；不提交 bounty；不触网 / 不读取 configs/local；
+        不修改既有 evidence binding/finalizer 原语）。
+
+        Fail-Closed：
+          - 未配 evidence_finalizer → EvidenceFinalizationRecord(BLOCK)。
+          - 缺 outcome / status != OUTCOME_READY / execution_id 缺失 → BLOCK。
+        """
+        if self._evidence_finalizer is None:
+            return self._evidence_finalization_block("no evidence finalizer wired")
+        return self._evidence_finalizer.finalize(execution_outcome)
+
+    def _evidence_finalization_block(self, reason: str) -> EvidenceFinalizationRecord:
+        """Fail-Closed：构造一个 BLOCK 证据最终化记录。"""
+        return EvidenceFinalizationRecord(
+            execution_id="",
+            evidence_anchor="",
+            status="BLOCK",
+            reason=reason,
+            created_at="",
+            outcome_id=None,
         )

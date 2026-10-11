@@ -436,6 +436,17 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_execution_outcome(runtime_execution_record)
 
+    def finalize_evidence(self, execution_outcome: Any) -> Any:
+        """证据最终化：ExecutionOutcomeRecord → EvidenceFinalizationRecord（EvidenceFinalizer
+        契约，委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary → EvidenceFinalizer
+        （Controller 不直接 import canary_evidence_finalization 模块，避免反向/旁路依赖；
+        不直接调用 finalizer；不生成 Finding；不提交 bounty；不触网 / 不读取 configs/local；
+        不修改既有 evidence binding/finalizer 原语）。
+        """
+        return self._runtime_boundary.finalize_evidence(execution_outcome)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
