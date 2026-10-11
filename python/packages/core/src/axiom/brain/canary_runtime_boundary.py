@@ -50,9 +50,15 @@ from typing import Any, Optional
 
 from axiom.brain.canary_execution_adapter import (
     BLOCK,
+    CONTRACT_READY,
     ExecutionContractRef,
     ExecutionRequest,
     ExecutionRunnerAdapter,
+)
+from axiom.brain.canary_execution_receipt import (
+    AUTHORIZED,
+    EvidenceReceipt,
+    ExecutionReceiptBuilder,
 )
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
@@ -76,7 +82,7 @@ class CanaryRuntimeBoundary:
     支持依赖注入（finalizer/binding/store），便于测试与替换后端。
     """
 
-    __slots__ = ("_finalizer", "_binding", "_store", "_execution_adapter")
+    __slots__ = ("_finalizer", "_binding", "_store", "_execution_adapter", "_receipt_builder")
 
     def __init__(
         self,
@@ -84,12 +90,16 @@ class CanaryRuntimeBoundary:
         binding: Optional[EvidenceBinding] = None,
         store: Optional[EvidenceBindingStore] = None,
         execution_adapter: Optional[ExecutionRunnerAdapter] = None,
+        receipt_builder: Optional[ExecutionReceiptBuilder] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
         self._store = store or EvidenceBindingStore()
-        # 可选 execution adapter（执行 Runner 调用边界）；缺省 None -> prepare_execution Fail-Closed BLOCK。
+        # 可选 execution adapter（执行 Runner 调用边界）；缺省 None -> prepare_execution Fail-Closed Block。
         self._execution_adapter = execution_adapter
+        # 可选 receipt builder（ExecutionContractRef -> AuthorizationBinding -> EvidenceReceipt）；
+        # 缺省 ExecutionReceiptBuilder()。
+        self._receipt_builder = receipt_builder or ExecutionReceiptBuilder()
 
     def finalize(
         self,
@@ -159,3 +169,33 @@ class CanaryRuntimeBoundary:
                 reason="no execution adapter wired",
             )
         return self._execution_adapter.prepare(request)
+
+    def finalize_execution(self, request: Optional[ExecutionRequest]) -> EvidenceReceipt:
+        """ExecutionRequest -> ExecutionContractRef -> AuthorizationBinding -> EvidenceReceipt。
+
+        依赖方向：RuntimeBoundary -> ExecutionAdapter -> ExecutionReceiptBuilder。
+        Controller 不直接 import receipt/adapter 模块（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 execution_adapter -> EvidenceReceipt(BLOCK)。
+          - contract 非 CONTRACT_READY -> EvidenceReceipt(BLOCK)。
+          - authorization 失败 -> EvidenceReceipt(BLOCK)。
+        """
+        if self._execution_adapter is None:
+            return EvidenceReceipt(
+                receipt_id="", contract_id="", authorized_reference="", status=BLOCK,
+                reason="no execution adapter wired",
+            )
+        contract = self._execution_adapter.prepare(request)
+        if getattr(contract, "status", "") != CONTRACT_READY:
+            return EvidenceReceipt(
+                receipt_id="", contract_id="", authorized_reference="", status=BLOCK,
+                reason=f"contract not ready: {getattr(contract, 'status', '')}",
+            )
+        authorization = self._receipt_builder.bind_authorization(contract, request.authorized_context)
+        if getattr(authorization, "status", "") != AUTHORIZED:
+            return EvidenceReceipt(
+                receipt_id="", contract_id="", authorized_reference="", status=BLOCK,
+                reason=f"authorization failed: {getattr(authorization, 'reason', '')}",
+            )
+        return self._receipt_builder.receipt(authorization)

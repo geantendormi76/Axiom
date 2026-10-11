@@ -345,6 +345,15 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_execution(request)
 
+    def finalize_execution(self, request: Any) -> Any:
+        """ExecutionRequest -> ExecutionContractRef -> AuthorizationBinding -> EvidenceReceipt（委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> ExecutionAdapter -> ExecutionReceiptBuilder
+        （Controller 不直接 import canary_execution_receipt / canary_execution_adapter，
+        避免反向/旁路依赖；不直接调用 Runner）。
+        """
+        return self._runtime_boundary.finalize_execution(request)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
