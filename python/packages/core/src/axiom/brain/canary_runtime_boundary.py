@@ -48,6 +48,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from axiom.brain.canary_execution_adapter import (
+    BLOCK,
+    ExecutionContractRef,
+    ExecutionRequest,
+    ExecutionRunnerAdapter,
+)
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
 from axiom.brain.canary_evidence_finalizer import EvidenceFinalizer
@@ -70,17 +76,20 @@ class CanaryRuntimeBoundary:
     支持依赖注入（finalizer/binding/store），便于测试与替换后端。
     """
 
-    __slots__ = ("_finalizer", "_binding", "_store")
+    __slots__ = ("_finalizer", "_binding", "_store", "_execution_adapter")
 
     def __init__(
         self,
         finalizer: Optional[EvidenceFinalizer] = None,
         binding: Optional[EvidenceBinding] = None,
         store: Optional[EvidenceBindingStore] = None,
+        execution_adapter: Optional[ExecutionRunnerAdapter] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
         self._store = store or EvidenceBindingStore()
+        # 可选 execution adapter（执行 Runner 调用边界）；缺省 None -> prepare_execution Fail-Closed BLOCK。
+        self._execution_adapter = execution_adapter
 
     def finalize(
         self,
@@ -129,3 +138,24 @@ class CanaryRuntimeBoundary:
 
         # 3. EvidenceBindingStore 保存（append-only），返回 binding_id。
         return self._store.save(record)
+
+    def prepare_execution(self, request: Optional[ExecutionRequest]) -> ExecutionContractRef:
+        """将 ExecutionRequest 转换为 ExecutionContractRef（执行 Runner 调用边界，不调用 runner）。
+
+        依赖方向：RuntimeBoundary -> ExecutionAdapter（本模块导入 execution adapter）。
+        Controller 不直接 import execution adapter（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 execution_adapter -> BLOCK（reason="no execution adapter wired"）。
+          - 配 adapter -> 委托 adapter.prepare(request)（adapter 内部 Fail-Closed）。
+        """
+        if self._execution_adapter is None:
+            return ExecutionContractRef(
+                contract_id="",
+                target_scope="",
+                approved_methods=(),
+                evidence_ref=None,
+                status=BLOCK,
+                reason="no execution adapter wired",
+            )
+        return self._execution_adapter.prepare(request)

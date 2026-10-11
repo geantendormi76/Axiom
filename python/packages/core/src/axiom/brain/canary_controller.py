@@ -335,6 +335,17 @@ class CanaryController:
         )
 
     # --------------------------------------------------------------
+    # Execution Runner 调用边界（委托 RuntimeBoundary，不直接 import execution adapter）
+    # --------------------------------------------------------------
+    def prepare_execution(self, request: Any) -> Any:
+        """将 ExecutionRequest 转换为 ExecutionContractRef（委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> ExecutionAdapter（Controller 不直接 import
+        canary_execution_adapter，避免反向/旁路依赖）。
+        """
+        return self._runtime_boundary.prepare_execution(request)
+
+    # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
     @staticmethod
