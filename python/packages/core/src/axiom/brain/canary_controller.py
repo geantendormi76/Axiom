@@ -403,6 +403,17 @@ class CanaryController:
         """
         return self._runtime_boundary.evaluate_execution_policy(request)
 
+    def prepare_execution_result(self, execution_decision: Any) -> Any:
+        """执行结果引用：ControlledExecutionDecision -> ExecutionResultRef（Runner Adapter 契约，
+        委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> ExecutionRunnerAdapter
+        （Controller 不直接 import canary_execution_runner_adapter 模块，避免反向/旁路依赖；
+        不直接调用 Runner；不实现真实 Runner；不进入真实执行；不生成真实执行结果；
+        不触网 / 不读取 configs/local/authorized_canary.json / 不修改 evidence / 不提交 bounty）。
+        """
+        return self._runtime_boundary.prepare_execution_result(execution_decision)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

@@ -88,6 +88,12 @@ from axiom.brain.canary_controlled_execution import (  # noqa: F401
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
 from axiom.brain.canary_evidence_finalizer import EvidenceFinalizer
+from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
+    ExecutionResultRef,
+    ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
+    # 与 AT37-40 canary_execution_adapter 的 ExecutionRunnerAdapter 同名；AT37-40 逻辑仅通过
+    # duck typing（._execution_adapter.prepare）消费，不受 shadowing 影响（仅类型注解为形式）。
+)
 
 # 可 finalize 的终态结果（对齐 PHASE6-FINAL-EVIDENCE-PACKAGE-BOUNDARY.md）。
 FINALIZE_ALLOWED_STATES = frozenset({"COMPLETED", "FAILED", "BLOCKED", "STOPPED"})
@@ -118,6 +124,7 @@ class CanaryRuntimeBoundary:
         "_submission_gate",
         "_activation_gate",
         "_controlled_execution_gate",
+        "_execution_runner_adapter",
     )
 
     def __init__(
@@ -132,6 +139,7 @@ class CanaryRuntimeBoundary:
         submission_gate: Optional[SubmissionAuthorizationGate] = None,
         activation_gate: Optional[CanaryActivationGate] = None,
         controlled_execution_gate: Optional[ControlledExecutionGate] = None,
+        execution_runner_adapter: Optional[ExecutionRunnerAdapter] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -156,6 +164,10 @@ class CanaryRuntimeBoundary:
         # 可选 controlled execution gate（execution policy 裁决，只建立 Runner 接口契约；
         # 不实现真实 Runner）；缺省 None -> evaluate_execution_policy Fail-Closed Block。
         self._controlled_execution_gate = controlled_execution_gate
+        # 可选 execution runner adapter（ControlledExecutionDecision -> ExecutionResultRef，
+        # 只建 Runner Adapter 契约，不实现真实 Runner）；缺省 None -> prepare_execution_result
+        # Fail-Closed Block。
+        self._execution_runner_adapter = execution_runner_adapter
 
     def finalize(
         self,
@@ -390,4 +402,29 @@ class CanaryRuntimeBoundary:
             authorization_ref=None,
             activation_ref=None,
             target_scope=None,
+        )
+
+    def prepare_execution_result(self, execution_decision: Any) -> ExecutionResultRef:
+        """执行结果引用：ControlledExecutionDecision -> ExecutionResultRef（Runner Adapter 契约）。
+
+        依赖方向：RuntimeBoundary -> ExecutionRunnerAdapter。
+        Controller 不直接 import canary_execution_runner_adapter 模块（仅委托 RuntimeBoundary；
+        不直接调用 Runner；不实现真实 Runner；不进入真实执行）。
+
+        Fail-Closed：
+          - 未配 execution_runner_adapter -> ExecutionResultRef(BLOCK)。
+          - 缺 execution decision / decision != ALLOW -> BLOCK。
+        """
+        if self._execution_runner_adapter is None:
+            return self._execution_result_block("no execution runner adapter wired")
+        return self._execution_runner_adapter.prepare(execution_decision)
+
+    def _execution_result_block(self, reason: str) -> ExecutionResultRef:
+        """Fail-Closed：构造一个 BLOCK 执行结果引用。"""
+        return ExecutionResultRef(
+            result_id="",
+            execution_contract_ref="",
+            execution_policy_ref="",
+            status="BLOCK",
+            reason=reason,
         )
