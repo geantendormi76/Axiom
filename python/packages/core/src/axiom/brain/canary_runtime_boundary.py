@@ -121,6 +121,10 @@ from axiom.brain.canary_finding_promotion_handoff import (  # noqa: F401
     PromotionHandoffRef,
     FindingPromotionHandoffBoundary,
 )
+from axiom.brain.canary_promotion_readiness import (  # noqa: F401
+    PromotionReadinessReceipt,
+    PromotionReadinessValidator,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -165,6 +169,7 @@ class CanaryRuntimeBoundary:
         "_finding_projection_boundary",
         "_finding_promotion_boundary",
         "_finding_promotion_handoff_boundary",
+        "_promotion_readiness_validator",
     )
 
     def __init__(
@@ -187,6 +192,7 @@ class CanaryRuntimeBoundary:
         finding_projection_boundary: Optional[FindingProjectionBoundary] = None,
         finding_promotion_boundary: Optional[FindingPromotionBoundary] = None,
         finding_promotion_handoff_boundary: Optional[FindingPromotionHandoffBoundary] = None,
+        promotion_readiness_validator: Optional[PromotionReadinessValidator] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -250,6 +256,12 @@ class CanaryRuntimeBoundary:
         # Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
         # 缺省 None -> prepare_promotion_handoff Fail-Closed Block。
         self._finding_promotion_handoff_boundary = finding_promotion_handoff_boundary
+        # 可选 promotion readiness validator（PromotionHandoffRef → PromotionReadinessReceipt，
+        # 只建就绪性收据（PROMOTION_READY != Finding），不既接 PromotionGate / IndependentVerifier；
+        # 不创建真实 Finding / 不调用 FindingStore；不既接 EvidenceBinding；不进入 Bounty
+        # Submission；不读取 filesystem；不触发 real canary）；缺省 None -> prepare_promotion_readiness
+        # Fail-Closed Block。
+        self._promotion_readiness_validator = promotion_readiness_validator
 
     def finalize(
         self,
@@ -698,5 +710,32 @@ class CanaryRuntimeBoundary:
         return PromotionHandoffRef(
             candidate_id="",
             handoff_status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_promotion_readiness(self, handoff_ref: Any) -> PromotionReadinessReceipt:
+        """promotion readiness 就绪性校验：PromotionHandoffRef → PromotionReadinessReceipt
+        （PromotionReadinessValidator 契约）。
+
+        此模块只是就绪性校验边界（readiness boundary），不实现 verifier / gate / finding creation / promotion。
+        依赖方向：RuntimeBoundary → PromotionReadinessValidator。
+        Controller 不直接 import canary_promotion_readiness 模块（仅委托 RuntimeBoundary；
+        不直接调用 readiness validator；不既接 PromotionGate / IndependentVerifier；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不进入 Bounty Submission；不读取 filesystem；不触发 real canary）。
+
+        Fail-Closed：
+          - 未配 promotion_readiness_validator → PromotionReadinessReceipt(BLOCK)。
+          - 缺 handoff_ref / handoff_status != READY_FOR_EXISTING_PROMOTION_PIPELINE / candidate_id 缺失 → BLOCK。
+        """
+        if self._promotion_readiness_validator is None:
+            return self._promotion_readiness_block("no promotion readiness validator wired")
+        return self._promotion_readiness_validator.validate(handoff_ref)
+
+    def _promotion_readiness_block(self, reason: str) -> PromotionReadinessReceipt:
+        """Fail-Closed：构造一个 BLOCK 就绪性收据。"""
+        return PromotionReadinessReceipt(
+            candidate_id="",
+            status="BLOCK",
             reason=reason,
         )
