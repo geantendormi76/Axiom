@@ -88,6 +88,10 @@ from axiom.brain.canary_controlled_execution import (  # noqa: F401
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
 from axiom.brain.canary_evidence_finalizer import EvidenceFinalizer
+from axiom.brain.canary_runtime_executor import (  # noqa: F401
+    RuntimeExecutionRecord,
+    ControlledRuntimeExecutor,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -125,6 +129,7 @@ class CanaryRuntimeBoundary:
         "_activation_gate",
         "_controlled_execution_gate",
         "_execution_runner_adapter",
+        "_runtime_executor",
     )
 
     def __init__(
@@ -140,6 +145,7 @@ class CanaryRuntimeBoundary:
         activation_gate: Optional[CanaryActivationGate] = None,
         controlled_execution_gate: Optional[ControlledExecutionGate] = None,
         execution_runner_adapter: Optional[ExecutionRunnerAdapter] = None,
+        runtime_executor: Optional[ControlledRuntimeExecutor] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -168,6 +174,10 @@ class CanaryRuntimeBoundary:
         # 只建 Runner Adapter 契约，不实现真实 Runner）；缺省 None -> prepare_execution_result
         # Fail-Closed Block。
         self._execution_runner_adapter = execution_runner_adapter
+        # 可选 runtime executor（运行时执行骨架：request -> RuntimeExecutionRecord；
+        # 只建骨架，不连接真实目标 / 不实现真实 Runner）；缺省 None -> prepare_runtime_execution
+        # Fail-Closed Block。
+        self._runtime_executor = runtime_executor
 
     def finalize(
         self,
@@ -427,4 +437,30 @@ class CanaryRuntimeBoundary:
             execution_policy_ref="",
             status="BLOCK",
             reason=reason,
+        )
+
+    def prepare_runtime_execution(self, request: Any) -> RuntimeExecutionRecord:
+        """运行时执行骨架：request -> RuntimeExecutionRecord（ControlledRuntimeExecutor 契约）。
+
+        依赖方向：RuntimeBoundary -> ControlledRuntimeExecutor。
+        Controller 不直接 import canary_runtime_executor 模块（仅委托 RuntimeBoundary；
+        不直接调用 executor；不实现真实 Runner；不连接真实目标 / 不触网 / 不扫描）。
+
+        Fail-Closed：
+          - 未配 runtime_executor -> RuntimeExecutionRecord(BLOCK)。
+          - 缺 authorization / 缺 execution contract -> BLOCK。
+        """
+        if self._runtime_executor is None:
+            return self._runtime_execution_block("no runtime executor wired")
+        return self._runtime_executor.prepare(request)
+
+    def _runtime_execution_block(self, reason: str) -> RuntimeExecutionRecord:
+        """Fail-Closed：构造一个 BLOCK 运行时执行记录。"""
+        return RuntimeExecutionRecord(
+            execution_id="",
+            status="BLOCK",
+            started_at="",
+            finished_at="",
+            result_ref=None,
+            receipt_ref=None,
         )
