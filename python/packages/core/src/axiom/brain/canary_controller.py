@@ -392,6 +392,17 @@ class CanaryController:
             submission_authorization, evidence_binding, execution_contract,
         )
 
+    def evaluate_execution_policy(self, request: Any) -> Any:
+        """执行策略裁决：execution contract + activation decision + policy -> ControlledExecutionDecision
+        （委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> ControlledExecutionGate
+        （Controller 不直接 import canary_controlled_execution 模块，避免反向/旁路依赖；
+        不直接调用 ControlledExecutionGate；不实现真实 Runner；不进入真实执行；
+        不生成执行结果；不触网 / 不读取 configs/local/authorized_canary.json / 不提交 bounty）。
+        """
+        return self._runtime_boundary.evaluate_execution_policy(request)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

@@ -81,6 +81,10 @@ from axiom.brain.canary_activation_gate import (  # noqa: F401
     ActivationDecision,
     CanaryActivationGate,
 )
+from axiom.brain.canary_controlled_execution import (  # noqa: F401
+    ControlledExecutionDecision,
+    ControlledExecutionGate,
+)
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
 from axiom.brain.canary_evidence_finalizer import EvidenceFinalizer
@@ -113,6 +117,7 @@ class CanaryRuntimeBoundary:
         "_submission_boundary",
         "_submission_gate",
         "_activation_gate",
+        "_controlled_execution_gate",
     )
 
     def __init__(
@@ -126,6 +131,7 @@ class CanaryRuntimeBoundary:
         submission_boundary: Optional[SubmissionBoundary] = None,
         submission_gate: Optional[SubmissionAuthorizationGate] = None,
         activation_gate: Optional[CanaryActivationGate] = None,
+        controlled_execution_gate: Optional[ControlledExecutionGate] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -147,6 +153,9 @@ class CanaryRuntimeBoundary:
         # 可选 activation gate（activation readiness 裁决，只建立 activation decision boundary；
         # 不进入真实 Canary 执行）；缺省 None -> evaluate_activation Fail-Closed Block。
         self._activation_gate = activation_gate
+        # 可选 controlled execution gate（execution policy 裁决，只建立 Runner 接口契约；
+        # 不实现真实 Runner）；缺省 None -> evaluate_execution_policy Fail-Closed Block。
+        self._controlled_execution_gate = controlled_execution_gate
 
     def finalize(
         self,
@@ -355,4 +364,30 @@ class CanaryRuntimeBoundary:
             authorization_ref=None,
             submission_ref=None,
             evidence_binding_id=None,
+        )
+
+    def evaluate_execution_policy(self, request: Any) -> ControlledExecutionDecision:
+        """执行策略裁决：execution contract + activation decision + policy -> ControlledExecutionDecision。
+
+        依赖方向：RuntimeBoundary -> ControlledExecutionGate。
+        Controller 不直接 import canary_controlled_execution 模块（仅委托 RuntimeBoundary；
+        不直接调用 ControlledExecutionGate；不实现真实 Runner；不进入真实执行）。
+
+        Fail-Closed：
+          - 未配 controlled_execution_gate -> ControlledExecutionDecision(BLOCK)。
+          - 缺 activation decision / activation != ALLOW / 缺 execution contract / policy
+            不匹配 -> BLOCK。
+        """
+        if self._controlled_execution_gate is None:
+            return self._controlled_execution_block("no controlled execution gate wired")
+        return self._controlled_execution_gate.evaluate(request)
+
+    def _controlled_execution_block(self, reason: str) -> ControlledExecutionDecision:
+        """Fail-Closed：构造一个 BLOCK 执行策略裁决。"""
+        return ControlledExecutionDecision(
+            status="BLOCK",
+            reason=reason,
+            authorization_ref=None,
+            activation_ref=None,
+            target_scope=None,
         )
