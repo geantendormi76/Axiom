@@ -30,6 +30,7 @@ from enum import Enum
 from typing import Any, Callable, Optional, Set, Union
 
 from axiom.brain.canary_audit_adapter import CanaryAuditAdapter, GateAuditEvent
+from axiom.brain.canary_runtime_boundary import CanaryRuntimeBoundary
 
 
 class CanaryState(str, Enum):
@@ -134,9 +135,14 @@ class CanaryController:
         "last_outcome",
         "_audit_adapter",
         "audit_events",
+        "_runtime_boundary",
     )
 
-    def __init__(self, gates: Optional[dict[str, GateCallable]] = None) -> None:
+    def __init__(
+        self,
+        gates: Optional[dict[str, GateCallable]] = None,
+        runtime_boundary: Optional["CanaryRuntimeBoundary"] = None,
+    ) -> None:
         # 起始状态：REQUESTED（Pi request 后、AUTHORIZED 前）。
         self._state: CanaryState = CanaryState.REQUESTED
         # Gate Chain 依赖（按 name 注入）；Controller 不实现 gate 判定逻辑，仅按固定顺序调用。
@@ -147,6 +153,11 @@ class CanaryController:
         # Audit Decision Adapter：每次 gate 决策产生结构化 Audit Decision Record。
         self._audit_adapter: CanaryAuditAdapter = CanaryAuditAdapter()
         self.audit_events: list[GateAuditEvent] = []
+        # Evidence Runtime Boundary：terminal state -> Evidence Finalizer -> Binding -> Store。
+        # Controller 仅委托（不直接依赖 reporting / runner / network）。
+        self._runtime_boundary: CanaryRuntimeBoundary = (
+            runtime_boundary if runtime_boundary is not None else CanaryRuntimeBoundary()
+        )
 
     # --------------------------------------------------------------
     # 状态访问
@@ -282,6 +293,46 @@ class CanaryController:
     def _record(self, outcome: GateOutcome) -> None:
         self.last_outcome = outcome
         self.block_reason = outcome.block_reason
+
+    # --------------------------------------------------------------
+    # Evidence Runtime Boundary（terminal state -> binding_id）
+    # --------------------------------------------------------------
+    def finalize(
+        self,
+        *,
+        terminal_state: str,
+        audit_events: Optional[list] = None,
+        execution_trace_ref: str = "",
+        finding: Optional[Any] = None,
+        execution_record: Optional[Any] = None,
+        endpoint: Optional[Any] = None,
+        target_scope: str = "",
+    ) -> str:
+        """将 terminal state 闭环装配为 Evidence Binding，返回 binding_id。
+
+        terminal state
+              |
+              v
+        request finalize
+              |
+              v
+        CanaryRuntimeBoundary -> EvidenceFinalizer -> EvidenceBinding -> EvidenceBindingStore
+              |
+              v
+        binding_id
+
+        禁止：controller -> reporting / runner / network（仅委托 runtime boundary）。
+        Fail-Closed：非终态 / finalizer 拒绝 / binding 拒绝 -> 向上抛 CanaryRuntimeBoundaryError。
+        """
+        return self._runtime_boundary.finalize(
+            terminal_state=terminal_state,
+            audit_events=audit_events,
+            execution_trace_ref=execution_trace_ref,
+            finding=finding,
+            execution_record=execution_record,
+            endpoint=endpoint,
+            target_scope=target_scope,
+        )
 
     # --------------------------------------------------------------
     # 辅助
