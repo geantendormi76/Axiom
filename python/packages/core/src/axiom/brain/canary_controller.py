@@ -374,6 +374,24 @@ class CanaryController:
         """
         return self._runtime_boundary.authorize_submission(submission_package_ref, human_authorization_record)
 
+    def evaluate_activation(
+        self,
+        submission_authorization: Any,
+        evidence_binding: Any,
+        execution_contract: Any,
+    ) -> Any:
+        """Live Canary 激活就绪裁决：submission_authorization + evidence_binding + execution_contract
+        -> ActivationDecision（委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> CanaryActivationGate
+        （Controller 不直接 import canary_activation_gate 模块，避免反向/旁路依赖；
+        不直接调用 ActivationGate；不进入真实 Canary 执行；不创建真实 execution；
+        不触网 / 不读取 configs/local/authorized_canary.json / 不提交 bounty）。
+        """
+        return self._runtime_boundary.evaluate_activation(
+            submission_authorization, evidence_binding, execution_contract,
+        )
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

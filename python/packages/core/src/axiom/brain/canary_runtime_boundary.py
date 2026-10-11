@@ -77,6 +77,10 @@ from axiom.brain.canary_submission_authorization import (  # noqa: F401
     AuthorizationDecision,
     SubmissionAuthorizationGate,
 )
+from axiom.brain.canary_activation_gate import (  # noqa: F401
+    ActivationDecision,
+    CanaryActivationGate,
+)
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
 from axiom.brain.canary_evidence_finalizer import EvidenceFinalizer
@@ -108,6 +112,7 @@ class CanaryRuntimeBoundary:
         "_lifecycle_guard",
         "_submission_boundary",
         "_submission_gate",
+        "_activation_gate",
     )
 
     def __init__(
@@ -120,6 +125,7 @@ class CanaryRuntimeBoundary:
         lifecycle_guard: Optional[ExecutionLifecycleGuard] = None,
         submission_boundary: Optional[SubmissionBoundary] = None,
         submission_gate: Optional[SubmissionAuthorizationGate] = None,
+        activation_gate: Optional[CanaryActivationGate] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -138,6 +144,9 @@ class CanaryRuntimeBoundary:
         # AuthorizationDecision，Human Authorization Boundary）；缺省 None -> authorize_submission
         # Fail-Closed Block。
         self._submission_gate = submission_gate
+        # 可选 activation gate（activation readiness 裁决，只建立 activation decision boundary；
+        # 不进入真实 Canary 执行）；缺省 None -> evaluate_activation Fail-Closed Block。
+        self._activation_gate = activation_gate
 
     def finalize(
         self,
@@ -312,4 +321,38 @@ class CanaryRuntimeBoundary:
             authorized_at="",
             reason=reason,
             status="BLOCK",
+        )
+
+    def evaluate_activation(
+        self,
+        submission_authorization: Any,
+        evidence_binding: Any,
+        execution_contract: Any,
+    ) -> ActivationDecision:
+        """Live Canary 激活就绪裁决：submission_authorization + evidence_binding + execution_contract
+        -> ActivationDecision。
+
+        依赖方向：RuntimeBoundary -> CanaryActivationGate。
+        Controller 不直接 import canary_activation_gate 模块（仅委托 RuntimeBoundary；
+        不直接调用 ActivationGate；不进入真实 Canary 执行）。
+
+        Fail-Closed：
+          - 未配 activation_gate -> ActivationDecision(BLOCK)。
+          - 缺 submission authorization / evidence binding / execution contract / authorization
+            != ALLOW -> BLOCK。
+        """
+        if self._activation_gate is None:
+            return self._activation_block("no activation gate wired")
+        return self._activation_gate.activate(
+            submission_authorization, evidence_binding, execution_contract,
+        )
+
+    def _activation_block(self, reason: str) -> ActivationDecision:
+        """Fail-Closed：构造一个 BLOCK 激活裁决。"""
+        return ActivationDecision(
+            status="BLOCK",
+            reason=reason,
+            authorization_ref=None,
+            submission_ref=None,
+            evidence_binding_id=None,
         )
