@@ -447,6 +447,18 @@ class CanaryController:
         """
         return self._runtime_boundary.finalize_evidence(execution_outcome)
 
+    def prepare_evidence_commit(self, finalization_record: Any) -> Any:
+        """证据 commit：EvidenceFinalizationRecord → EvidenceCommitRef（EvidenceCommitBoundary
+        契约，委托 RuntimeBoundary）。
+
+        commit 只是 contract 状态，不是实际 evidence 写入。
+        Controller -> RuntimeBoundary → EvidenceCommitBoundary
+        （Controller 不直接 import canary_evidence_commit 模块，避免反向/旁路依赖；
+        不直接调用 commit boundary；不写入真实 EvidenceStore / 不写 filesystem / 不生成 Finding；
+        不提交 bounty；不触发真实 Canary）。
+        """
+        return self._runtime_boundary.prepare_evidence_commit(finalization_record)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

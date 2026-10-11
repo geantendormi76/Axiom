@@ -105,6 +105,10 @@ from axiom.brain.canary_evidence_finalization import (  # noqa: F401
     # 显式别名 FinalizationFinalizer。
     EvidenceFinalizer as FinalizationFinalizer,
 )
+from axiom.brain.canary_evidence_commit import (  # noqa: F401
+    EvidenceCommitRef,
+    EvidenceCommitBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -145,6 +149,7 @@ class CanaryRuntimeBoundary:
         "_runtime_executor",
         "_execution_outcome_builder",
         "_evidence_finalizer",
+        "_evidence_commit_boundary",
     )
 
     def __init__(
@@ -163,6 +168,7 @@ class CanaryRuntimeBoundary:
         runtime_executor: Optional[ControlledRuntimeExecutor] = None,
         execution_outcome_builder: Optional[ExecutionOutcomeBuilder] = None,
         evidence_finalizer: Optional[FinalizationFinalizer] = None,
+        evidence_commit_boundary: Optional[EvidenceCommitBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -204,6 +210,11 @@ class CanaryRuntimeBoundary:
         # 不提交 bounty；不触网 / 不读取 configs/local）；缺省 None -> finalize_evidence
         # Fail-Closed Block。
         self._evidence_finalizer = evidence_finalizer
+        # 可选 evidence commit boundary（EvidenceFinalizationRecord → EvidenceCommitRef，
+        # 只建 commit contract/ref，不写入真实 EvidenceStore / 不写 filesystem / 不生成 Finding；
+        # 不提交 bounty；不触发真实 Canary）；缺省 None -> prepare_evidence_commit
+        # Fail-Closed Block。
+        self._evidence_commit_boundary = evidence_commit_boundary
 
     def finalize(
         self,
@@ -545,4 +556,30 @@ class CanaryRuntimeBoundary:
             reason=reason,
             created_at="",
             outcome_id=None,
+        )
+
+    def prepare_evidence_commit(self, finalization_record: Any) -> EvidenceCommitRef:
+        """证据 commit：EvidenceFinalizationRecord → EvidenceCommitRef（EvidenceCommitBoundary 契约）。
+
+        commit 只是 contract 状态，不是实际 evidence 写入。
+        依赖方向：RuntimeBoundary → EvidenceCommitBoundary。
+        Controller 不直接 import canary_evidence_commit 模块（仅委托 RuntimeBoundary；
+        不直接调用 commit boundary；不写入真实 EvidenceStore / 不写 filesystem / 不生成 Finding；
+        不提交 bounty；不触发真实 Canary）。
+
+        Fail-Closed：
+          - 未配 evidence_commit_boundary → EvidenceCommitRef(BLOCK)。
+          - 缺 finalization_record / status != EVIDENCE_READY / execution_id 缺失 → BLOCK。
+        """
+        if self._evidence_commit_boundary is None:
+            return self._evidence_commit_block("no evidence commit boundary wired")
+        return self._evidence_commit_boundary.commit(finalization_record)
+
+    def _evidence_commit_block(self, reason: str) -> EvidenceCommitRef:
+        """Fail-Closed：构造一个 BLOCK commit 引用。"""
+        return EvidenceCommitRef(
+            commit_id="",
+            evidence_ref="",
+            status="BLOCK",
+            reason=reason,
         )
