@@ -125,6 +125,10 @@ from axiom.brain.canary_promotion_readiness import (  # noqa: F401
     PromotionReadinessReceipt,
     PromotionReadinessValidator,
 )
+from axiom.brain.canary_promotion_pipeline_adapter import (  # noqa: F401
+    PromotionPipelineResult,
+    PromotionPipelineAdapter,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -170,6 +174,7 @@ class CanaryRuntimeBoundary:
         "_finding_promotion_boundary",
         "_finding_promotion_handoff_boundary",
         "_promotion_readiness_validator",
+        "_promotion_pipeline_adapter",
     )
 
     def __init__(
@@ -193,6 +198,7 @@ class CanaryRuntimeBoundary:
         finding_promotion_boundary: Optional[FindingPromotionBoundary] = None,
         finding_promotion_handoff_boundary: Optional[FindingPromotionHandoffBoundary] = None,
         promotion_readiness_validator: Optional[PromotionReadinessValidator] = None,
+        promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -262,6 +268,12 @@ class CanaryRuntimeBoundary:
         # Submission；不读取 filesystem；不触发 real canary）；缺省 None -> prepare_promotion_readiness
         # Fail-Closed Block。
         self._promotion_readiness_validator = promotion_readiness_validator
+        # 可选 existing promotion pipeline adapter（PromotionReadinessReceipt → PromotionPipelineResult，
+        # 只建立连接契约（pipeline_status ∈ {PIPELINE_READY, PIPELINE_UNAVAILABLE}），不既接
+        # PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
+        # persist()；不既接 EvidenceBinding；不调用 bounty API；不触碰真实 Canary；不读取 filesystem）；
+        # 缺省 None -> prepare_promotion_pipeline Fail-Closed Block。
+        self._promotion_pipeline_adapter = promotion_pipeline_adapter
 
     def finalize(
         self,
@@ -737,5 +749,34 @@ class CanaryRuntimeBoundary:
         return PromotionReadinessReceipt(
             candidate_id="",
             status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_promotion_pipeline(self, receipt: Any) -> PromotionPipelineResult:
+        """existing promotion pipeline 连接契约：PromotionReadinessReceipt → PromotionPipelineResult
+        （PromotionPipelineAdapter 契约）。
+
+        本阶段只建立连接契约，不既接 PromotionGate/IndependentVerifier 原语、不创建真实 Finding、
+        不调用 bounty API、不触碰真实 Canary。
+        依赖方向：RuntimeBoundary → PromotionPipelineAdapter。
+        Controller 不直接 import canary_promotion_pipeline_adapter 模块（仅委托 RuntimeBoundary；
+        不直接调用 pipeline adapter；不既接 PromotionGate / IndependentVerifier；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不调用 bounty API；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 promotion_pipeline_adapter → PromotionPipelineResult(BLOCK)。
+          - 缺 receipt / status != READY_FOR_PROMOTION_PIPELINE → BLOCK。
+          - promotion_gate / independent_verifier 引用缺失 → PIPELINE_UNAVAILABLE。
+        """
+        if self._promotion_pipeline_adapter is None:
+            return self._promotion_pipeline_block("no promotion pipeline adapter wired")
+        return self._promotion_pipeline_adapter.evaluate(receipt)
+
+    def _promotion_pipeline_block(self, reason: str) -> PromotionPipelineResult:
+        """Fail-Closed：构造一个 BLOCK 流水线结果。"""
+        return PromotionPipelineResult(
+            candidate_id="",
+            pipeline_status="BLOCK",
             reason=reason,
         )
