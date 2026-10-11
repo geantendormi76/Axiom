@@ -25,8 +25,9 @@ CanaryController — Phase 6 Canary Runtime 最编程排层骨架 (minimal verti
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Set, Union
+from typing import Any, Callable, Optional, Set, Union
 
 
 class CanaryState(str, Enum):
@@ -67,14 +68,70 @@ CANARY_TRANSITIONS: "dict[CanaryState, Set[CanaryState]]" = {
 _CoercibleState = Union[CanaryState, str]
 
 
+# Gate Chain 固定调用顺序（对齐 CANARY-GATE-VERIFICATION-CONTRACT §1）：
+#   Authorization Check -> Scope Validation -> RoE Enforcement ->
+#   Independent Verification -> Promotion Eligibility
+GATE_ORDER: tuple[str, ...] = (
+    "authorization",
+    "scope",
+    "roe",
+    "verification",
+    "promotion",
+)
+
+
+@dataclass(frozen=True)
+class GateDecision:
+    """单个 gate 的判定结果（由被注入的 gate 返回；Controller 不实现判定逻辑）。"""
+
+    gate: str
+    passed: bool
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class GateOutcome:
+    """整条 Gate Chain 的聚合判定。verdict ∈ {"ALLOW", "BLOCK"}。
+
+    - verdict == "ALLOW"：全部 gate 通过。
+    - verdict == "BLOCK"：任一 gate 失败（或未接线），block_reason 记录失败原因。
+    """
+
+    verdict: str  # "ALLOW" | "BLOCK"
+    gates_evaluated: tuple[str, ...] = ()
+    block_reason: str = ""
+
+
+@dataclass
+class GateContext:
+    """Gate Chain 的输入对象（被判定目标上下文 / dependency）。
+
+    Controller 只读 context 并原样透传给各 gate；不修改 context 的任何字段，
+    因此天然满足「不修改 finding / verdict」不变量。
+    """
+
+    target: str = ""
+    method: str = "GET"
+    finding: Any = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+GateCallable = Callable[[GateContext], GateDecision]
+
+
 class CanaryController:
     """Phase 6 Canary 最编程排层骨架：纯状态机，不执行任何 I/O。"""
 
-    __slots__ = ("_state",)
+    __slots__ = ("_state", "_gates", "block_reason", "last_outcome")
 
-    def __init__(self) -> None:
+    def __init__(self, gates: Optional[dict[str, GateCallable]] = None) -> None:
         # 起始状态：REQUESTED（Pi request 后、AUTHORIZED 前）。
         self._state: CanaryState = CanaryState.REQUESTED
+        # Gate Chain 依赖（按 name 注入）；Controller 不实现 gate 判定逻辑，仅按固定顺序调用。
+        self._gates: dict[str, GateCallable] = dict(gates) if gates else {}
+        # 最近一次 Gate Chain 判定结果（Fail-Closed：未 evaluate 前为 None）。
+        self.block_reason: str = ""
+        self.last_outcome: Optional[GateOutcome] = None
 
     # --------------------------------------------------------------
     # 状态访问
@@ -112,6 +169,55 @@ class CanaryController:
             )
         self._state = dst
         return self._state
+
+    # --------------------------------------------------------------
+    # Gate Chain 编排（对齐 CANARY-GATE-VERIFICATION-CONTRACT §1）
+    # --------------------------------------------------------------
+    def gate_order(self) -> tuple[str, ...]:
+        """固定 Gate Chain 调用顺序（只读）。"""
+        return GATE_ORDER
+
+    def evaluate(self, context: GateContext) -> GateOutcome:
+        """
+        按固定顺序调用被注入的 Gate Chain，返回 ALLOW / BLOCK 聚合判定。
+
+        语义:
+          - 任一 gate passed == False → 短路返回 BLOCK，block_reason 记录失败原因；
+            后续 gate 不再调用（short-circuit）。
+          - 任一 gate 未注入（未接线）→ Fail-Closed BLOCK。
+          - 全部 gate 通过 → ALLOW。
+
+        纯内存操作：不读文件、不打开 socket、不修改 context.finding / verdict、
+        不创建 authorization 文件。Controller 不实现任何 gate 判定逻辑（逻辑由注入的 gate 提供）。
+        """
+        evaluated: list[str] = []
+        for name in GATE_ORDER:
+            gate = self._gates.get(name)
+            if gate is None:
+                outcome = GateOutcome(
+                    verdict="BLOCK",
+                    gates_evaluated=tuple(evaluated),
+                    block_reason=f"gate '{name}' not wired (fail-closed)",
+                )
+                self._record(outcome)
+                return outcome
+            decision = gate(context)
+            evaluated.append(name)
+            if not decision.passed:
+                outcome = GateOutcome(
+                    verdict="BLOCK",
+                    gates_evaluated=tuple(evaluated),
+                    block_reason=f"[{name}] {decision.reason}",
+                )
+                self._record(outcome)
+                return outcome
+        outcome = GateOutcome(verdict="ALLOW", gates_evaluated=tuple(evaluated))
+        self._record(outcome)
+        return outcome
+
+    def _record(self, outcome: GateOutcome) -> None:
+        self.last_outcome = outcome
+        self.block_reason = outcome.block_reason
 
     # --------------------------------------------------------------
     # 辅助
