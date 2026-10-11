@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional, Set, Union
 
+from axiom.brain.canary_audit_adapter import CanaryAuditAdapter, GateAuditEvent
+
 
 class CanaryState(str, Enum):
     """Canary 生命周期 8 状态（对齐 CANARY-EXECUTION-LIFECYCLE-CONTRACT §1）。"""
@@ -122,7 +124,14 @@ GateCallable = Callable[[GateContext], GateDecision]
 class CanaryController:
     """Phase 6 Canary 最编程排层骨架：纯状态机，不执行任何 I/O。"""
 
-    __slots__ = ("_state", "_gates", "block_reason", "last_outcome")
+    __slots__ = (
+        "_state",
+        "_gates",
+        "block_reason",
+        "last_outcome",
+        "_audit_adapter",
+        "audit_events",
+    )
 
     def __init__(self, gates: Optional[dict[str, GateCallable]] = None) -> None:
         # 起始状态：REQUESTED（Pi request 后、AUTHORIZED 前）。
@@ -132,6 +141,9 @@ class CanaryController:
         # 最近一次 Gate Chain 判定结果（Fail-Closed：未 evaluate 前为 None）。
         self.block_reason: str = ""
         self.last_outcome: Optional[GateOutcome] = None
+        # Audit Decision Adapter：每次 gate 决策产生结构化 Audit Decision Record。
+        self._audit_adapter: CanaryAuditAdapter = CanaryAuditAdapter()
+        self.audit_events: list[GateAuditEvent] = []
 
     # --------------------------------------------------------------
     # 状态访问
@@ -190,10 +202,14 @@ class CanaryController:
         纯内存操作：不读文件、不打开 socket、不修改 context.finding / verdict、
         不创建 authorization 文件。Controller 不实现任何 gate 判定逻辑（逻辑由注入的 gate 提供）。
         """
+        # 单次 Gate Chain 调度的审计事件轨迹（Fail-Closed 语义）。
+        self.audit_events = []
         evaluated: list[str] = []
         for name in GATE_ORDER:
             gate = self._gates.get(name)
             if gate is None:
+                # 未接线 gate 未产生决策 -> adapter Fail-Closed 事件 (BLOCK / missing gate decision)。
+                self.audit_events.append(self._audit_adapter.record(None))
                 outcome = GateOutcome(
                     verdict="BLOCK",
                     gates_evaluated=tuple(evaluated),
@@ -203,6 +219,8 @@ class CanaryController:
                 return outcome
             decision = gate(context)
             evaluated.append(name)
+            # 每次 gate 决策 -> 结构化 Audit Decision Record（GateDecision -> Audit Adapter -> Event）。
+            self.audit_events.append(self._audit_adapter.record(decision))
             if not decision.passed:
                 outcome = GateOutcome(
                     verdict="BLOCK",
