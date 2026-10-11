@@ -73,6 +73,10 @@ from axiom.brain.canary_submission_boundary import (  # noqa: F401
     SubmissionBoundary,
     SubmissionPackageRef,
 )
+from axiom.brain.canary_submission_authorization import (  # noqa: F401
+    AuthorizationDecision,
+    SubmissionAuthorizationGate,
+)
 from axiom.brain.canary_evidence_binding import EvidenceBinding
 from axiom.brain.canary_evidence_binding_store import EvidenceBindingStore
 from axiom.brain.canary_evidence_finalizer import EvidenceFinalizer
@@ -103,6 +107,7 @@ class CanaryRuntimeBoundary:
         "_receipt_builder",
         "_lifecycle_guard",
         "_submission_boundary",
+        "_submission_gate",
     )
 
     def __init__(
@@ -114,6 +119,7 @@ class CanaryRuntimeBoundary:
         receipt_builder: Optional[ExecutionReceiptBuilder] = None,
         lifecycle_guard: Optional[ExecutionLifecycleGuard] = None,
         submission_boundary: Optional[SubmissionBoundary] = None,
+        submission_gate: Optional[SubmissionAuthorizationGate] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -128,6 +134,10 @@ class CanaryRuntimeBoundary:
         # 可选 submission boundary（ExecutionReceipt -> SubmissionPackageRef，仅建立 contract/ref）；
         # 缺省 SubmissionBoundary()。
         self._submission_boundary = submission_boundary or SubmissionBoundary()
+        # 可选 submission authorization gate（SubmissionPackageRef + human authorization ->
+        # AuthorizationDecision，Human Authorization Boundary）；缺省 None -> authorize_submission
+        # Fail-Closed Block。
+        self._submission_gate = submission_gate
 
     def finalize(
         self,
@@ -273,4 +283,33 @@ class CanaryRuntimeBoundary:
             platform_ref=None,
             status=SUBMISSION_BLOCKED,
             reason=reason,
+        )
+
+    def authorize_submission(
+        self,
+        submission_package_ref: Any,
+        human_authorization_record: Any,
+    ) -> AuthorizationDecision:
+        """SubmissionPackageRef + human authorization record -> AuthorizationDecision。
+
+        依赖方向：RuntimeBoundary -> SubmissionAuthorizationGate。
+        Controller 不直接 import canary_submission_authorization 模块（仅委托 RuntimeBoundary；
+        不直接调用 AuthorizationGate）。
+
+        Fail-Closed：
+          - 未配 submission_gate -> AuthorizationDecision(BLOCK)。
+          - submission_package_ref 缺失 / human record 缺失 / 非 APPROVED -> BLOCK。
+        """
+        if self._submission_gate is None:
+            return self._authorization_block("no submission authorization gate wired")
+        return self._submission_gate.authorize(submission_package_ref, human_authorization_record)
+
+    def _authorization_block(self, reason: str) -> AuthorizationDecision:
+        """Fail-Closed：构造一个 BLOCK 授权裁决。"""
+        return AuthorizationDecision(
+            authorized=False,
+            authorized_by="",
+            authorized_at="",
+            reason=reason,
+            status="BLOCK",
         )

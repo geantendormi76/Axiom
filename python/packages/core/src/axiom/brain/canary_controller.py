@@ -364,6 +364,16 @@ class CanaryController:
         """
         return self._runtime_boundary.submit_execution(request)
 
+    def authorize_submission(self, submission_package_ref: Any, human_authorization_record: Any) -> Any:
+        """SubmissionPackageRef + human authorization record -> AuthorizationDecision（委托 RuntimeBoundary）。
+
+        Controller -> RuntimeBoundary -> SubmissionAuthorizationGate
+        （Controller 不直接 import canary_submission_authorization 模块，避免反向/旁路依赖；
+        不直接调用 AuthorizationGate；不读取 configs/local/authorized_canary.json；
+        不实现真实 bounty submission）。
+        """
+        return self._runtime_boundary.authorize_submission(submission_package_ref, human_authorization_record)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
