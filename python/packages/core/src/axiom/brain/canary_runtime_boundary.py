@@ -113,6 +113,10 @@ from axiom.brain.canary_finding_projection import (  # noqa: F401
     FindingCandidateRef,
     FindingProjectionBoundary,
 )
+from axiom.brain.canary_finding_promotion import (  # noqa: F401
+    FindingPromotionDecision,
+    FindingPromotionBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -155,6 +159,7 @@ class CanaryRuntimeBoundary:
         "_evidence_finalizer",
         "_evidence_commit_boundary",
         "_finding_projection_boundary",
+        "_finding_promotion_boundary",
     )
 
     def __init__(
@@ -175,6 +180,7 @@ class CanaryRuntimeBoundary:
         evidence_finalizer: Optional[FinalizationFinalizer] = None,
         evidence_commit_boundary: Optional[EvidenceCommitBoundary] = None,
         finding_projection_boundary: Optional[FindingProjectionBoundary] = None,
+        finding_promotion_boundary: Optional[FindingPromotionBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -226,6 +232,12 @@ class CanaryRuntimeBoundary:
         # 不进入 Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
         # 缺省 None -> prepare_finding_projection Fail-Closed Block。
         self._finding_projection_boundary = finding_projection_boundary
+        # 可选 finding promotion boundary（FindingCandidateRef → FindingPromotionDecision，
+        # 只建 promotion 裁决（PROMOTION_READY != Finding），不创建真实 Finding / 不调用
+        # FindingStore / 不既接 PromotionGate.promote()；不进入 Bounty Submission；
+        # 不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
+        # 缺省 None -> prepare_finding_promotion Fail-Closed Block。
+        self._finding_promotion_boundary = finding_promotion_boundary
 
     def finalize(
         self,
@@ -620,4 +632,32 @@ class CanaryRuntimeBoundary:
             execution_id="",
             status="BLOCK",
             reason=reason,
+        )
+
+    def prepare_finding_promotion(self, candidate_ref: Any) -> FindingPromotionDecision:
+        """finding promotion：FindingCandidateRef → FindingPromotionDecision（FindingPromotionBoundary
+        契约）。
+
+        PROMOTION_READY != Finding：只产生裁决，不创建真实 Finding。
+        依赖方向：RuntimeBoundary → FindingPromotionBoundary。
+        Controller 不直接 import canary_finding_promotion 模块（仅委托 RuntimeBoundary；
+        不直接调用 promotion boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
+        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
+        不触发 Live Canary；不修改 EvidenceBinding）。
+
+        Fail-Closed：
+          - 未配 finding_promotion_boundary → FindingPromotionDecision(BLOCK)。
+          - 缺 candidate_ref / status != CANDIDATE_READY / evidence_ref 缺失 → BLOCK。
+        """
+        if self._finding_promotion_boundary is None:
+            return self._finding_promotion_block("no finding promotion boundary wired")
+        return self._finding_promotion_boundary.evaluate(candidate_ref)
+
+    def _finding_promotion_block(self, reason: str) -> FindingPromotionDecision:
+        """Fail-Closed：构造一个 BLOCK promotion 裁决。"""
+        return FindingPromotionDecision(
+            candidate_id="",
+            status="BLOCK",
+            reason=reason,
+            verifier_required=True,
         )
