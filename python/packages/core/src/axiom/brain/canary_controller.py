@@ -603,6 +603,19 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_authorized_canary(real_promotion_execution_result)
 
+    def prepare_canary_execution_plan(self, canary_authorization_receipt: Any) -> Any:
+        """canary 执行准备边界：CanaryAuthorizationReceipt → CanaryExecutionPlan
+        （CanaryExecutionPreparationBoundary 契约，委托 RuntimeBoundary）。
+
+        本阶段只生成执行计划，不执行 Canary、不访问真实目标、不提前进入 Real Canary Execution。
+        Controller -> RuntimeBoundary → CanaryExecutionPreparationBoundary
+        （Controller 不直接 import canary_execution_preparation 模块，避免反向/旁路依赖；
+        不直接调用 execution preparation boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_execution_plan(canary_authorization_receipt)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
