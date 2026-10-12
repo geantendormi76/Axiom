@@ -185,6 +185,12 @@ from axiom.brain.canary_real_promotion_execution import (  # noqa: F401
     RealPromotionExecutionResult,
     RealPromotionExecutionAdapter,
 )
+from axiom.brain.canary_real_promotion_execution_integration import (  # noqa: F401
+    REAL_PROMOTION_EXECUTION_BLOCKED,
+    REAL_PROMOTION_EXECUTION_READY,
+    CanaryRealPromotionExecutionAdapter,
+    CanaryRealPromotionExecutionResult,
+)
 from axiom.brain.canary_real_promotion_executor import (  # noqa: F401
     RealPromotionExecutionReceipt,
     RealPromotionExecutionExecutor,
@@ -269,6 +275,7 @@ class CanaryRuntimeBoundary:
         "_human_authorization_boundary",
         "_canary_human_authorization_adapter",
         "_real_promotion_execution_adapter",
+        "_canary_real_promotion_execution_adapter",
         "_real_promotion_execution_executor",
         "_authorized_canary_boundary",
         "_execution_preparation_boundary",
@@ -312,6 +319,7 @@ class CanaryRuntimeBoundary:
         human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
         canary_human_authorization_adapter: Optional[CanaryHumanAuthorizationAdapter] = None,
         real_promotion_execution_adapter: Optional[RealPromotionExecutionAdapter] = None,
+        canary_real_promotion_execution_adapter: Optional[CanaryRealPromotionExecutionAdapter] = None,
         real_promotion_execution_executor: Optional[RealPromotionExecutionExecutor] = None,
         authorized_canary_boundary: Optional[AuthorizedCanaryPreparationBoundary] = None,
         execution_preparation_boundary: Optional[CanaryExecutionPreparationBoundary] = None,
@@ -445,6 +453,7 @@ class CanaryRuntimeBoundary:
         # 不访问真实目标；不触碰真实 Canary；不读取 filesystem；PromotionGate 仅通过依赖注入引用；
         # 缺省 None -> prepare_real_promotion_execution Fail-Closed Block。
         self._real_promotion_execution_adapter = real_promotion_execution_adapter
+        self._canary_real_promotion_execution_adapter = canary_real_promotion_execution_adapter
         # 可选 real promotion execution executor（HumanAuthorizationDecision → RealPromotionExecutionReceipt，
         # 真实执行调用边界（execution_status ∈ {EXECUTION_ACCEPTED, BLOCK}），仅调用现有 PromotionGate.promote()
         # （唯一 Finding 晋级入口）、不复制 gate 逻辑、不直接创建 Finding / 不 persist() / 不访问 FindingStore；
@@ -1323,6 +1332,34 @@ class CanaryRuntimeBoundary:
         if self._real_promotion_execution_adapter is None:
             return self._real_promotion_execution_block("no real promotion execution adapter wired")
         return self._real_promotion_execution_adapter.evaluate(authorization_decision)
+
+    def prepare_canary_real_promotion_execution(self, request: Any) -> CanaryRealPromotionExecutionResult:
+        """canary real promotion execution 真实晋级连接契约：CanaryRealPromotionExecutionRequest →
+        CanaryRealPromotionExecutionResult（复用已有 RealPromotionExecutionAdapter）。
+
+        本阶段只建立真实晋级前的就绪连接契约，不执行真实晋级、不创建真实 Finding。
+        依赖方向：RuntimeBoundary → CanaryRealPromotionExecutionAdapter → RealPromotionExecutionAdapter。
+        Controller 不直接 import canary_real_promotion_execution_integration 模块（仅委托 RuntimeBoundary；
+        不直接调用 real promotion adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不调用 bounty API；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - request 缺失 → CanaryRealPromotionExecutionResult(BLOCK)。
+          - human_authorization_decision 缺失 / status != AUTHORIZATION_GRANTED → BLOCK。
+          - execution receipt 缺失 / 未配 canary_real_promotion_execution_adapter → BLOCK。
+        """
+        if self._canary_real_promotion_execution_adapter is None:
+            return self._canary_real_promotion_execution_block("no canary real promotion execution adapter wired")
+        return self._canary_real_promotion_execution_adapter.execute(request)
+
+    def _canary_real_promotion_execution_block(self, reason: str) -> CanaryRealPromotionExecutionResult:
+        """canary real promotion execution Fail-Closed：构造一个 BLOCK 执行结果。"""
+        return CanaryRealPromotionExecutionResult(
+            execution_status=REAL_PROMOTION_EXECUTION_BLOCKED,
+            real_promotion_execution_result=None,
+            reason=reason,
+        )
 
     def _real_promotion_execution_block(self, reason: str) -> RealPromotionExecutionResult:
         """Fail-Closed：构造一个 BLOCK 执行结果。"""
