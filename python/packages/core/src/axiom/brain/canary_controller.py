@@ -537,6 +537,19 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_pipeline_execution(pipeline_result)
 
+    def prepare_promotion_execution_handoff(self, execution_result: Any) -> Any:
+        """promotion execution handoff 交接凭证：PromotionPipelineExecutionResult → PromotionExecutionReceipt
+        （PromotionExecutionHandoffBoundary 契约，委托 RuntimeBoundary）。
+
+        本阶段不是执行真实 Promotion，只建立进入执行阶段前的 receipt contract。
+        Controller -> RuntimeBoundary → PromotionExecutionHandoffBoundary
+        （Controller 不直接 import canary_promotion_execution_handoff 模块，避免反向/旁路依赖；
+        不直接调用 handoff boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不访问真实目标；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_promotion_execution_handoff(execution_result)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

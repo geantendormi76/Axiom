@@ -133,6 +133,10 @@ from axiom.brain.canary_promotion_pipeline_execution import (  # noqa: F401
     PromotionPipelineExecutionResult,
     PromotionPipelineExecutionAdapter,
 )
+from axiom.brain.canary_promotion_execution_handoff import (  # noqa: F401
+    PromotionExecutionReceipt,
+    PromotionExecutionHandoffBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -180,6 +184,7 @@ class CanaryRuntimeBoundary:
         "_promotion_readiness_validator",
         "_promotion_pipeline_adapter",
         "_promotion_pipeline_execution_adapter",
+        "_promotion_execution_handoff_boundary",
     )
 
     def __init__(
@@ -205,6 +210,7 @@ class CanaryRuntimeBoundary:
         promotion_readiness_validator: Optional[PromotionReadinessValidator] = None,
         promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
+        promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -288,8 +294,18 @@ class CanaryRuntimeBoundary:
         # 受控执行调用边界（execution_status ∈ {EXECUTION_ALLOWED, BLOCK}），只判断执行是否允许、不执行真实
         # 晋级、不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
         # persist()；不既接 EvidenceBinding；不提交 bounty；不触碰真实 Canary；不读取 filesystem）；
+        # 可选 promotion pipeline execution adapter（PromotionPipelineResult → PromotionPipelineExecutionResult，
+        # 受控执行调用边界（execution_status ∈ {EXECUTION_ALLOWED, BLOCK}），只判断执行是否允许、不执行真实
+        # 晋级、不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
+        # persist()；不既接 EvidenceBinding；不提交 bounty；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_pipeline_execution Fail-Closed Block。
         self._promotion_pipeline_execution_adapter = promotion_pipeline_execution_adapter
+        # 可选 promotion execution handoff boundary（PromotionPipelineExecutionResult → PromotionExecutionReceipt，
+        # 只建立进入执行阶段前的 receipt contract（handoff_status ∈ {HANDOFF_READY, BLOCK}），不执行真实晋级、
+        # 不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不 persist()；
+        # 不既接 EvidenceBinding；不提交 bounty；不访问真实目标；不触碰真实 Canary；不读取 filesystem）；
+        # 缺省 None -> prepare_promotion_execution_handoff Fail-Closed Block。
+        self._promotion_execution_handoff_boundary = promotion_execution_handoff_boundary
 
     def finalize(
         self,
@@ -821,5 +837,32 @@ class CanaryRuntimeBoundary:
         return PromotionPipelineExecutionResult(
             candidate_id="",
             execution_status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_promotion_execution_handoff(self, execution_result: Any) -> PromotionExecutionReceipt:
+        """promotion execution handoff 交接凭证：PromotionPipelineExecutionResult → PromotionExecutionReceipt
+        （PromotionExecutionHandoffBoundary 契约）。
+
+        本阶段不是执行真实 Promotion，只建立进入执行阶段前的 receipt contract。
+        依赖方向：RuntimeBoundary → PromotionExecutionHandoffBoundary。
+        Controller 不直接 import canary_promotion_execution_handoff 模块（仅委托 RuntimeBoundary；
+        不直接调用 handoff boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不访问真实目标；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 promotion_execution_handoff_boundary → PromotionExecutionReceipt(BLOCK)。
+          - 缺 execution_result / status != EXECUTION_ALLOWED → BLOCK。
+        """
+        if self._promotion_execution_handoff_boundary is None:
+            return self._promotion_execution_handoff_block("no promotion execution handoff boundary wired")
+        return self._promotion_execution_handoff_boundary.evaluate(execution_result)
+
+    def _promotion_execution_handoff_block(self, reason: str) -> PromotionExecutionReceipt:
+        """Fail-Closed：构造一个 BLOCK 交接凭证。"""
+        return PromotionExecutionReceipt(
+            candidate_id="",
+            handoff_status="BLOCK",
             reason=reason,
         )
