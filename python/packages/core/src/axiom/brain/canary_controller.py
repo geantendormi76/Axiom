@@ -485,6 +485,18 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_finding_projection(commit_ref)
 
+    def prepare_canary_finding_projection(self, request: Any) -> Any:
+        """canary finding 投影集成边界：CanaryEvidenceCommitResult -> CanaryFindingProjectionResult
+        （CanaryFindingProjectionAdapter.project 契约，委托 RuntimeBoundary，复用已有 FindingProjectionBoundary）。
+
+        Candidate != Finding：只产生投影引用，不生成正式 Finding。
+        Controller -> RuntimeBoundary -> CanaryFindingProjectionAdapter -> FindingProjectionBoundary
+        （Controller 不直接 import canary_finding_projection_integration 模块，避免反向/旁路依赖；
+        不直接调用 projection boundary；不生成正式 Finding / 不调用 FindingStore / 不 persist()；
+        不进入 Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）。
+        """
+        return self._runtime_boundary.prepare_canary_finding_projection(request)
+
     def prepare_finding_promotion(self, candidate_ref: Any) -> Any:
         """finding promotion：FindingCandidateRef → FindingPromotionDecision（FindingPromotionBoundary
         契约，委托 RuntimeBoundary）。
