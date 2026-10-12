@@ -149,6 +149,11 @@ from axiom.brain.canary_real_promotion_executor import (  # noqa: F401
     RealPromotionExecutionReceipt,
     RealPromotionExecutionExecutor,
 )
+from axiom.brain.canary_authorized_config import (  # noqa: F401
+    CANARY_AUTHORIZATION_READY,
+    CanaryAuthorizationReceipt,
+    AuthorizedCanaryPreparationBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -200,6 +205,7 @@ class CanaryRuntimeBoundary:
         "_human_authorization_boundary",
         "_real_promotion_execution_adapter",
         "_real_promotion_execution_executor",
+        "_authorized_canary_boundary",
     )
 
     def __init__(
@@ -229,6 +235,7 @@ class CanaryRuntimeBoundary:
         human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
         real_promotion_execution_adapter: Optional[RealPromotionExecutionAdapter] = None,
         real_promotion_execution_executor: Optional[RealPromotionExecutionExecutor] = None,
+        authorized_canary_boundary: Optional[AuthorizedCanaryPreparationBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -354,6 +361,7 @@ class CanaryRuntimeBoundary:
         # 不读取 filesystem；PromotionGate 仅通过依赖注入引用；
         # 缺省 None -> prepare_real_promotion_execution Fail-Closed Block。
         self._real_promotion_execution_executor = real_promotion_execution_executor
+        self._authorized_canary_boundary = authorized_canary_boundary
 
     def finalize(
         self,
@@ -998,5 +1006,35 @@ class CanaryRuntimeBoundary:
             candidate_id="",
             execution_status="BLOCK",
             finding=None,
+            reason=reason,
+        )
+
+    def prepare_authorized_canary(self, real_promotion_execution_result: Any) -> CanaryAuthorizationReceipt:
+        """authorized canary 授权准备边界：RealPromotionExecutionResult → CanaryAuthorizationReceipt
+        （AuthorizedCanaryPreparationBoundary 契约）。
+
+        本阶段只建立授权准备契约，不进入真实 live canary 执行。
+        依赖方向：RuntimeBoundary → AuthorizedCanaryPreparationBoundary。
+        Controller 不直接 import canary_authorized_config 模块（仅委托 RuntimeBoundary；
+        不直接调用 authorized canary boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 authorized_canary_boundary → CanaryAuthorizationReceipt(BLOCK)。
+          - 缺 real_promotion_execution_result / status != EXECUTION_ACCEPTED → BLOCK。
+          - config 缺失 / target_identity / scope / expiration 任一缺失 → BLOCK。
+        """
+        if self._authorized_canary_boundary is None:
+            return self._authorized_canary_block("no authorized canary boundary wired")
+        return self._authorized_canary_boundary.evaluate(real_promotion_execution_result)
+
+    def _authorized_canary_block(self, reason: str) -> CanaryAuthorizationReceipt:
+        """Fail-Closed：构造一个 BLOCK 授权准备回执。"""
+        return CanaryAuthorizationReceipt(
+            target_identity="",
+            scope="",
+            expiration="",
+            authorization_status="BLOCK",
             reason=reason,
         )

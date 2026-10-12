@@ -590,6 +590,19 @@ class CanaryController:
         """
         return self._runtime_boundary.execute_real_promotion(authorization_decision)
 
+    def prepare_authorized_canary(self, real_promotion_execution_result: Any) -> Any:
+        """authorized canary 授权准备边界：RealPromotionExecutionResult → CanaryAuthorizationReceipt
+        （AuthorizedCanaryPreparationBoundary 契约，委托 RuntimeBoundary）。
+
+        本阶段只建立授权准备契约，不进入真实 live canary 执行。
+        Controller -> RuntimeBoundary → AuthorizedCanaryPreparationBoundary
+        （Controller 不直接 import canary_authorized_config 模块，避免反向/旁路依赖；
+        不直接调用 authorized canary boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_authorized_canary(real_promotion_execution_result)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
