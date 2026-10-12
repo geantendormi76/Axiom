@@ -158,6 +158,10 @@ from axiom.brain.canary_execution_preparation import (  # noqa: F401
     CanaryExecutionPlan,
     CanaryExecutionPreparationBoundary,
 )
+from axiom.brain.canary_execution import (  # noqa: F401
+    CanaryExecutionResult,
+    CanaryExecutionAdapter,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -211,6 +215,7 @@ class CanaryRuntimeBoundary:
         "_real_promotion_execution_executor",
         "_authorized_canary_boundary",
         "_execution_preparation_boundary",
+        "_canary_execution_adapter",
     )
 
     def __init__(
@@ -242,6 +247,7 @@ class CanaryRuntimeBoundary:
         real_promotion_execution_executor: Optional[RealPromotionExecutionExecutor] = None,
         authorized_canary_boundary: Optional[AuthorizedCanaryPreparationBoundary] = None,
         execution_preparation_boundary: Optional[CanaryExecutionPreparationBoundary] = None,
+        canary_execution_adapter: Optional[CanaryExecutionAdapter] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -369,6 +375,7 @@ class CanaryRuntimeBoundary:
         self._real_promotion_execution_executor = real_promotion_execution_executor
         self._authorized_canary_boundary = authorized_canary_boundary
         self._execution_preparation_boundary = execution_preparation_boundary
+        self._canary_execution_adapter = canary_execution_adapter
 
     def finalize(
         self,
@@ -1073,5 +1080,35 @@ class CanaryRuntimeBoundary:
             scope="",
             expiration="",
             preparation_status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_canary_execution(self, request: Any) -> CanaryExecutionResult:
+        """canary 执行边界：CanaryExecutionRequest -> CanaryExecutionResult
+        （CanaryExecutionAdapter.generate 契约）。
+
+        本阶段只建立 Execution Contract：只生成 CanaryExecutionResult，不进入真实 Canary 执行。
+        依赖方向：RuntimeBoundary -> CanaryExecutionAdapter。
+        Controller 不直接 import canary_execution 模块（仅委托 RuntimeBoundary；
+        不直接调用 execution adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 execution_adapter → CanaryExecutionResult(BLOCK)。
+          - request 缺失 / execution_plan 缺失 / execution_mode 缺失 /
+            preparation_status 未就绪 → BLOCK。
+        """
+        if self._canary_execution_adapter is None:
+            return self._execution_adapter_block("no canary execution adapter wired")
+        return self._canary_execution_adapter.generate(request)
+
+    def _execution_adapter_block(self, reason: str) -> CanaryExecutionResult:
+        """Fail-Closed：构造一个 BLOCK 执行结果。"""
+        return CanaryExecutionResult(
+            execution_status="BLOCK",
+            target_identity="",
+            scope="",
+            evidence_reference="",
             reason=reason,
         )
