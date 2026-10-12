@@ -562,6 +562,19 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_readiness(handoff_ref)
 
+    def prepare_canary_promotion_readiness(self, request: Any) -> Any:
+        """canary promotion readiness 集成边界：PromotionHandoffRef -> CanaryPromotionReadinessResult
+        （CanaryPromotionReadinessAdapter.evaluate 契约，委托 RuntimeBoundary，复用已有 PromotionReadinessValidator）。
+
+        readiness 只是就绪性校验（PromotionReadinessReceipt），不执行真实晋级。
+        Controller -> RuntimeBoundary -> CanaryPromotionReadinessAdapter -> PromotionReadinessValidator
+        （Controller 不直接 import canary_promotion_readiness_integration 模块，避免反向/旁路依赖；
+        不直接调用 readiness boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
+        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
+        不触发 real canary；不修改 EvidenceBinding）。
+        """
+        return self._runtime_boundary.prepare_canary_promotion_readiness(request)
+
     def prepare_promotion_pipeline(self, receipt: Any) -> Any:
         """existing promotion pipeline 连接契约：PromotionReadinessReceipt → PromotionPipelineResult
         （PromotionPipelineAdapter 契约，委托 RuntimeBoundary）。

@@ -141,6 +141,10 @@ from axiom.brain.canary_promotion_readiness import (  # noqa: F401
     PromotionReadinessReceipt,
     PromotionReadinessValidator,
 )
+from axiom.brain.canary_promotion_readiness_integration import (  # noqa: F401
+    CanaryPromotionReadinessResult,
+    CanaryPromotionReadinessAdapter,
+)
 from axiom.brain.canary_promotion_pipeline_adapter import (  # noqa: F401
     PromotionPipelineResult,
     PromotionPipelineAdapter,
@@ -235,6 +239,7 @@ class CanaryRuntimeBoundary:
         "_finding_promotion_handoff_boundary",
         "_canary_finding_promotion_handoff_adapter",
         "_promotion_readiness_validator",
+        "_canary_promotion_readiness_adapter",
         "_promotion_pipeline_adapter",
         "_promotion_pipeline_execution_adapter",
         "_promotion_execution_handoff_boundary",
@@ -273,6 +278,7 @@ class CanaryRuntimeBoundary:
         finding_promotion_handoff_boundary: Optional[FindingPromotionHandoffBoundary] = None,
         canary_finding_promotion_handoff_adapter: Optional[CanaryFindingPromotionHandoffAdapter] = None,
         promotion_readiness_validator: Optional[PromotionReadinessValidator] = None,
+        canary_promotion_readiness_adapter: Optional[CanaryPromotionReadinessAdapter] = None,
         promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
         promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
@@ -357,6 +363,7 @@ class CanaryRuntimeBoundary:
         # Submission；不读取 filesystem；不触发 real canary）；缺省 None -> prepare_promotion_readiness
         # Fail-Closed Block。
         self._promotion_readiness_validator = promotion_readiness_validator
+        self._canary_promotion_readiness_adapter = canary_promotion_readiness_adapter
         # 可选 existing promotion pipeline adapter（PromotionReadinessReceipt → PromotionPipelineResult，
         # 只建立连接契约（pipeline_status ∈ {PIPELINE_READY, PIPELINE_UNAVAILABLE}），不既接
         # PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
@@ -999,6 +1006,34 @@ class CanaryRuntimeBoundary:
         if self._promotion_readiness_validator is None:
             return self._promotion_readiness_block("no promotion readiness validator wired")
         return self._promotion_readiness_validator.validate(handoff_ref)
+
+    def prepare_canary_promotion_readiness(self, request: Any) -> CanaryPromotionReadinessResult:
+        """canary promotion readiness 集成边界：PromotionHandoffRef -> CanaryPromotionReadinessResult
+        （CanaryPromotionReadinessAdapter.evaluate 契约，复用已有 PromotionReadinessValidator）。
+
+        readiness 只是就绪性校验（PromotionReadinessReceipt），不执行真实晋级。
+        本阶段只连接已有 PromotionReadinessValidator：不新建 readiness 引擎 / 不新建 receipt 生成器 / 不新建 approval 机制。
+        依赖方向：RuntimeBoundary -> CanaryPromotionReadinessAdapter -> PromotionReadinessValidator。
+        Controller 不直接 import canary_promotion_readiness_integration 模块（仅委托 RuntimeBoundary；
+        不直接调用 readiness boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
+        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
+        不触发 real canary；不修改 EvidenceBinding）。
+
+        Fail-Closed：
+          - 未配 canary_promotion_readiness_adapter → CanaryPromotionReadinessResult(BLOCK)。
+          - request 缺失 / promotion_handoff_ref 缺失 / handoff state 无效 / readiness boundary 不可用 → BLOCK。
+        """
+        if self._canary_promotion_readiness_adapter is None:
+            return self._canary_promotion_readiness_block("no canary promotion readiness adapter wired")
+        return self._canary_promotion_readiness_adapter.evaluate(request)
+
+    def _canary_promotion_readiness_block(self, reason: str) -> CanaryPromotionReadinessResult:
+        """Fail-Closed：构造一个 BLOCK promotion readiness 结果。"""
+        return CanaryPromotionReadinessResult(
+            readiness_status="BLOCK",
+            promotion_readiness_receipt=None,
+            reason=reason,
+        )
 
     def _promotion_readiness_block(self, reason: str) -> PromotionReadinessReceipt:
         """Fail-Closed：构造一个 BLOCK 就绪性收据。"""
