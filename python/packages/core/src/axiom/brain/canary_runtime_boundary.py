@@ -226,6 +226,9 @@ from axiom.brain.canary_execution import (  # noqa: F401
     CanaryExecutionResult,
     CanaryExecutionAdapter,
 )
+from axiom.brain.canary_execution_integration import (  # noqa: F401
+    CanaryExecutionIntegrationAdapter,
+)
 from axiom.brain.canary_runtime_execution import (  # noqa: F401
     CanaryRuntimeExecutionResult,
     CanaryRuntimeExecutionAdapter,
@@ -301,6 +304,7 @@ class CanaryRuntimeBoundary:
         "_execution_preparation_boundary",
         "_canary_execution_plan_adapter",
         "_canary_execution_adapter",
+        "_canary_execution_integration_adapter",
         "_canary_runtime_execution_adapter",
         "_canary_runtime_evidence_boundary",
     )
@@ -348,6 +352,7 @@ class CanaryRuntimeBoundary:
         execution_preparation_boundary: Optional[CanaryExecutionPreparationBoundary] = None,
         canary_execution_plan_adapter: Optional[CanaryExecutionPlanAdapter] = None,
         canary_execution_adapter: Optional[CanaryExecutionAdapter] = None,
+        canary_execution_integration_adapter: Optional[CanaryExecutionIntegrationAdapter] = None,
         canary_runtime_execution_adapter: Optional[CanaryRuntimeExecutionAdapter] = None,
         canary_runtime_evidence_boundary: Optional[CanaryRuntimeEvidenceCaptureBoundary] = None,
     ) -> None:
@@ -491,6 +496,15 @@ class CanaryRuntimeBoundary:
         self._execution_preparation_boundary = execution_preparation_boundary
         self._canary_execution_plan_adapter = canary_execution_plan_adapter
         self._canary_execution_adapter = canary_execution_adapter
+        if canary_execution_integration_adapter is not None:
+            self._canary_execution_integration_adapter = canary_execution_integration_adapter
+        elif canary_execution_adapter is not None:
+            # 复用已有 CanaryExecutionAdapter（Phase 9-D）构建执行集成边界。
+            self._canary_execution_integration_adapter = CanaryExecutionIntegrationAdapter(
+                canary_execution_adapter=canary_execution_adapter
+            )
+        else:
+            self._canary_execution_integration_adapter = None
         self._canary_runtime_execution_adapter = canary_runtime_execution_adapter
         self._canary_runtime_evidence_boundary = canary_runtime_evidence_boundary
 
@@ -1591,6 +1605,26 @@ class CanaryRuntimeBoundary:
         if self._canary_execution_adapter is None:
             return self._execution_adapter_block("no canary execution adapter wired")
         return self._canary_execution_adapter.generate(request)
+
+    def prepare_canary_execution_integration(self, request: Any) -> CanaryExecutionResult:
+        """canary 执行集成边界：CanaryExecutionPlan -> CanaryExecutionResult
+        （CanaryExecutionIntegrationAdapter.execute 契约，Phase 11-G）。
+
+        本阶段只建立 Execution Contract：只生成 CanaryExecutionResult，不执行真实 Canary。
+        复用 CanaryExecutionAdapter（duck typing），不新建 planner/runner/scheduler/network。
+        依赖方向：RuntimeBoundary -> CanaryExecutionIntegrationAdapter -> CanaryExecutionAdapter。
+        Controller 不直接 import canary_execution_integration 模块（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 _canary_execution_integration_adapter → CanaryExecutionResult(BLOCK)。
+          - request 缺失 / execution_plan 缺失 / preparation_status 未就绪 /
+            execution adapter 缺失 → BLOCK。
+        """
+        if self._canary_execution_integration_adapter is None:
+            return self._execution_adapter_block(
+                "canary execution integration adapter unavailable"
+            )
+        return self._canary_execution_integration_adapter.execute(request)
 
     def prepare_canary_runtime_execution(self, request: Any) -> CanaryRuntimeExecutionResult:
         """canary 运行时执行边界：CanaryExecutionResult -> CanaryRuntimeExecutionResult

@@ -804,6 +804,20 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_canary_execution(request)
 
+    def prepare_canary_execution_integration(self, request: Any) -> Any:
+        """canary 执行集成边界：CanaryExecutionPlan -> CanaryExecutionResult
+        （CanaryExecutionIntegrationAdapter.execute 契约，委托 RuntimeBoundary，Phase 11-G）。
+
+        本阶段只建立 Execution Contract：只生成 CanaryExecutionResult，不执行真实 Canary。
+        复用 CanaryExecutionAdapter（duck typing），不新建 planner/runner/scheduler/network。
+        Controller -> RuntimeBoundary -> CanaryExecutionIntegrationAdapter -> CanaryExecutionAdapter
+        （Controller 不直接 import canary_execution_integration 模块，避免反向/旁路依赖；
+        不直接调用 execution integration adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_execution_integration(request)
+
     def prepare_canary_runtime_execution(self, request: Any) -> Any:
         """canary 运行时执行边界：CanaryExecutionResult -> CanaryRuntimeExecutionResult
         （CanaryRuntimeExecutionAdapter.execute 契约，委托 RuntimeBoundary）。
