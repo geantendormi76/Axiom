@@ -577,6 +577,19 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_real_promotion_execution(authorization_decision)
 
+    def execute_real_promotion(self, authorization_decision: Any) -> Any:
+        """real promotion execution 真实执行调用边界：HumanAuthorizationDecision → RealPromotionExecutionReceipt
+        （RealPromotionExecutionExecutor 契约，委托 RuntimeBoundary）。
+
+        本阶段是第一个真正调用 PromotionGate.promote() 并经由其创建 Finding 的边界。
+        Controller -> RuntimeBoundary → RealPromotionExecutionExecutor
+        （Controller 不直接 import canary_real_promotion_executor 模块，避免反向/旁路依赖；
+        不直接调用 execution executor；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.execute_real_promotion(authorization_decision)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

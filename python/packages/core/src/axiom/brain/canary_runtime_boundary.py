@@ -145,6 +145,10 @@ from axiom.brain.canary_real_promotion_execution import (  # noqa: F401
     RealPromotionExecutionResult,
     RealPromotionExecutionAdapter,
 )
+from axiom.brain.canary_real_promotion_executor import (  # noqa: F401
+    RealPromotionExecutionReceipt,
+    RealPromotionExecutionExecutor,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -195,6 +199,7 @@ class CanaryRuntimeBoundary:
         "_promotion_execution_handoff_boundary",
         "_human_authorization_boundary",
         "_real_promotion_execution_adapter",
+        "_real_promotion_execution_executor",
     )
 
     def __init__(
@@ -223,6 +228,7 @@ class CanaryRuntimeBoundary:
         promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
         human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
         real_promotion_execution_adapter: Optional[RealPromotionExecutionAdapter] = None,
+        real_promotion_execution_executor: Optional[RealPromotionExecutionExecutor] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -334,8 +340,20 @@ class CanaryRuntimeBoundary:
         # PromotionGate 的真实晋级执行、不执行真实晋级、不既接 PromotionGate / IndependentVerifier 原语、
         # 不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；不调用 bounty API；
         # 不访问真实目标；不触碰真实 Canary；不读取 filesystem；PromotionGate 仅通过依赖注入引用；
+        # 可选 real promotion execution adapter（HumanAuthorizationDecision → RealPromotionExecutionResult，
+        # 真实晋级连接边界（execution_status ∈ {PROMOTION_EXECUTION_READY, BLOCK}），只检查是否允许进入现有
+        # PromotionGate 的真实晋级执行、不执行真实晋级、不既接 PromotionGate / IndependentVerifier 原语、
+        # 不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；不调用 bounty API；
+        # 不访问真实目标；不触碰真实 Canary；不读取 filesystem；PromotionGate 仅通过依赖注入引用；
         # 缺省 None -> prepare_real_promotion_execution Fail-Closed Block。
         self._real_promotion_execution_adapter = real_promotion_execution_adapter
+        # 可选 real promotion execution executor（HumanAuthorizationDecision → RealPromotionExecutionReceipt，
+        # 真实执行调用边界（execution_status ∈ {EXECUTION_ACCEPTED, BLOCK}），仅调用现有 PromotionGate.promote()
+        # （唯一 Finding 晋级入口）、不复制 gate 逻辑、不直接创建 Finding / 不 persist() / 不访问 FindingStore；
+        # 不既接 IndependentVerifier / findings / EvidenceBinding；不访问 Bounty Submission；不触碰 Live Canary；
+        # 不读取 filesystem；PromotionGate 仅通过依赖注入引用；
+        # 缺省 None -> prepare_real_promotion_execution Fail-Closed Block。
+        self._real_promotion_execution_executor = real_promotion_execution_executor
 
     def finalize(
         self,
@@ -951,5 +969,34 @@ class CanaryRuntimeBoundary:
         return RealPromotionExecutionResult(
             candidate_id="",
             execution_status="BLOCK",
+            reason=reason,
+        )
+
+    def execute_real_promotion(self, authorization_decision: Any) -> RealPromotionExecutionReceipt:
+        """real promotion execution 真实执行调用边界：HumanAuthorizationDecision → RealPromotionExecutionReceipt
+        （RealPromotionExecutionExecutor 契约）。
+
+        本阶段是第一个真正调用 PromotionGate.promote() 并经由其创建 Finding 的边界。
+        依赖方向：RuntimeBoundary → RealPromotionExecutionExecutor。
+        Controller 不直接 import canary_real_promotion_executor 模块（仅委托 RuntimeBoundary；
+        不直接调用 execution executor；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 real_promotion_execution_executor → RealPromotionExecutionReceipt(BLOCK)。
+          - 缺 authorization_decision / status != AUTHORIZATION_GRANTED → BLOCK。
+          - PromotionGate 引用缺失 → BLOCK；gate 拒绝（promote 返回 None）→ BLOCK。
+        """
+        if self._real_promotion_execution_executor is None:
+            return self._real_promotion_execution_receipt_block("no real promotion execution executor wired")
+        return self._real_promotion_execution_executor.execute(authorization_decision)
+
+    def _real_promotion_execution_receipt_block(self, reason: str) -> RealPromotionExecutionReceipt:
+        """Fail-Closed：构造一个 BLOCK 执行回执。"""
+        return RealPromotionExecutionReceipt(
+            candidate_id="",
+            execution_status="BLOCK",
+            finding=None,
             reason=reason,
         )
