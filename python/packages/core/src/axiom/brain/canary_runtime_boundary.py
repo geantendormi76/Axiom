@@ -166,6 +166,10 @@ from axiom.brain.canary_runtime_execution import (  # noqa: F401
     CanaryRuntimeExecutionResult,
     CanaryRuntimeExecutionAdapter,
 )
+from axiom.brain.canary_runtime_evidence import (  # noqa: F401
+    CanaryRuntimeEvidenceRecord,
+    CanaryRuntimeEvidenceCaptureBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -221,6 +225,7 @@ class CanaryRuntimeBoundary:
         "_execution_preparation_boundary",
         "_canary_execution_adapter",
         "_canary_runtime_execution_adapter",
+        "_canary_runtime_evidence_boundary",
     )
 
     def __init__(
@@ -254,6 +259,7 @@ class CanaryRuntimeBoundary:
         execution_preparation_boundary: Optional[CanaryExecutionPreparationBoundary] = None,
         canary_execution_adapter: Optional[CanaryExecutionAdapter] = None,
         canary_runtime_execution_adapter: Optional[CanaryRuntimeExecutionAdapter] = None,
+        canary_runtime_evidence_boundary: Optional[CanaryRuntimeEvidenceCaptureBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -383,6 +389,7 @@ class CanaryRuntimeBoundary:
         self._execution_preparation_boundary = execution_preparation_boundary
         self._canary_execution_adapter = canary_execution_adapter
         self._canary_runtime_execution_adapter = canary_runtime_execution_adapter
+        self._canary_runtime_evidence_boundary = canary_runtime_evidence_boundary
 
     def finalize(
         self,
@@ -1129,6 +1136,37 @@ class CanaryRuntimeBoundary:
         if self._canary_runtime_execution_adapter is None:
             return self._canary_runtime_execution_adapter_block("no canary runtime execution adapter wired")
         return self._canary_runtime_execution_adapter.execute(request)
+
+    def prepare_canary_runtime_evidence(self, request: Any) -> CanaryRuntimeEvidenceRecord:
+        """canary 运行时证据捕获边界：CanaryRuntimeExecutionResult -> CanaryRuntimeEvidenceRecord
+        （CanaryRuntimeEvidenceCaptureBoundary.capture 契约）。
+
+        本阶段只建立 Evidence Capture Contract：只生成 CanaryRuntimeEvidenceRecord，不访问真实目标。
+        依赖方向：RuntimeBoundary -> CanaryRuntimeEvidenceCaptureBoundary。
+        Controller 不直接 import canary_runtime_evidence 模块（仅委托 RuntimeBoundary；
+        不直接调用 runtime evidence boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不写入 EvidenceStore；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 canary_runtime_evidence_boundary → CanaryRuntimeEvidenceRecord(BLOCK)。
+          - request 缺失 / runtime_execution_result 缺失 / runtime_status 未就绪 /
+            evidence_reference 缺失 → BLOCK。
+        """
+        if self._canary_runtime_evidence_boundary is None:
+            return self._canary_runtime_evidence_block("no canary runtime evidence boundary wired")
+        return self._canary_runtime_evidence_boundary.capture(request)
+
+    def _canary_runtime_evidence_block(self, reason: str) -> CanaryRuntimeEvidenceRecord:
+        """Fail-Closed：构造一个 BLOCK 证据捕获记录。"""
+        return CanaryRuntimeEvidenceRecord(
+            target_identity="",
+            scope="",
+            runtime_status="",
+            evidence_reference="",
+            capture_status="BLOCK",
+            reason=reason,
+        )
 
     def _canary_runtime_execution_adapter_block(self, reason: str) -> CanaryRuntimeExecutionResult:
         """Fail-Closed：构造一个 BLOCK 运行时执行结果。"""
