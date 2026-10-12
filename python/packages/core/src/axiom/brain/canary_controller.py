@@ -459,6 +459,20 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_evidence_commit(finalization_record)
 
+    def prepare_canary_evidence_commit(self, request: Any) -> Any:
+        """canary 证据 commit 集成边界：CanaryRuntimeEvidenceRecord -> CanaryEvidenceCommitResult
+        （CanaryEvidenceCommitAdapter.commit 契约，委托 RuntimeBoundary，复用已有 EvidenceCommitBoundary）。
+
+        本阶段只连接已有 EvidenceCommitBoundary：不新增 EvidenceStore / 不新增 Evidence Kernel /
+        不调用真实 EvidenceStore.write()。
+        Controller -> RuntimeBoundary -> CanaryEvidenceCommitAdapter -> EvidenceCommitBoundary
+        （Controller 不直接 import canary_evidence_commit_integration 模块，避免反向/旁路依赖；
+        不直接调用 canary evidence commit adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不写入 EvidenceStore；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_evidence_commit(request)
+
     def prepare_finding_projection(self, commit_ref: Any) -> Any:
         """finding 投影：EvidenceCommitRef → FindingCandidateRef（FindingProjectionBoundary
         契约，委托 RuntimeBoundary）。
