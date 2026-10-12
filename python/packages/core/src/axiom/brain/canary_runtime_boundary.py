@@ -141,6 +141,10 @@ from axiom.brain.canary_human_authorization import (  # noqa: F401
     HumanAuthorizationDecision,
     HumanAuthorizationBoundary,
 )
+from axiom.brain.canary_real_promotion_execution import (  # noqa: F401
+    RealPromotionExecutionResult,
+    RealPromotionExecutionAdapter,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -190,6 +194,7 @@ class CanaryRuntimeBoundary:
         "_promotion_pipeline_execution_adapter",
         "_promotion_execution_handoff_boundary",
         "_human_authorization_boundary",
+        "_real_promotion_execution_adapter",
     )
 
     def __init__(
@@ -217,6 +222,7 @@ class CanaryRuntimeBoundary:
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
         promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
         human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
+        real_promotion_execution_adapter: Optional[RealPromotionExecutionAdapter] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -323,6 +329,13 @@ class CanaryRuntimeBoundary:
         # 人工授权为显式信号（authorized 默认 False，fail-closed；禁止自动授权 / 默认 allow / 绕人工确认）；
         # 缺省 None -> prepare_human_authorization Fail-Closed Block。
         self._human_authorization_boundary = human_authorization_boundary
+        # 可选 real promotion execution adapter（HumanAuthorizationDecision → RealPromotionExecutionResult，
+        # 真实晋级连接边界（execution_status ∈ {PROMOTION_EXECUTION_READY, BLOCK}），只检查是否允许进入现有
+        # PromotionGate 的真实晋级执行、不执行真实晋级、不既接 PromotionGate / IndependentVerifier 原语、
+        # 不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；不调用 bounty API；
+        # 不访问真实目标；不触碰真实 Canary；不读取 filesystem；PromotionGate 仅通过依赖注入引用；
+        # 缺省 None -> prepare_real_promotion_execution Fail-Closed Block。
+        self._real_promotion_execution_adapter = real_promotion_execution_adapter
 
     def finalize(
         self,
@@ -910,5 +923,33 @@ class CanaryRuntimeBoundary:
         return HumanAuthorizationDecision(
             candidate_id="",
             status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_real_promotion_execution(self, authorization_decision: Any) -> RealPromotionExecutionResult:
+        """real promotion execution 真实晋级连接边界：HumanAuthorizationDecision → RealPromotionExecutionResult
+        （RealPromotionExecutionAdapter 契约）。
+
+        本阶段只建立真实晋级前的就绪连接契约，不执行真实晋级、不创建真实 Finding。
+        依赖方向：RuntimeBoundary → RealPromotionExecutionAdapter。
+        Controller 不直接 import canary_real_promotion_execution 模块（仅委托 RuntimeBoundary；
+        不直接调用 real promotion adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不调用 bounty API；不访问真实目标；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 real_promotion_execution_adapter → RealPromotionExecutionResult(BLOCK)。
+          - 缺 authorization_decision / status != AUTHORIZATION_GRANTED → BLOCK。
+          - PromotionGate 引用缺失 → BLOCK。
+        """
+        if self._real_promotion_execution_adapter is None:
+            return self._real_promotion_execution_block("no real promotion execution adapter wired")
+        return self._real_promotion_execution_adapter.evaluate(authorization_decision)
+
+    def _real_promotion_execution_block(self, reason: str) -> RealPromotionExecutionResult:
+        """Fail-Closed：构造一个 BLOCK 执行结果。"""
+        return RealPromotionExecutionResult(
+            candidate_id="",
+            execution_status="BLOCK",
             reason=reason,
         )
