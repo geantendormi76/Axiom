@@ -670,6 +670,20 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_human_authorization(execution_receipt, authorized)
 
+    def prepare_canary_human_authorization(self, request: Any) -> Any:
+        """canary human authorization 集成边界：CanaryHumanAuthorizationRequest →
+        CanaryHumanAuthorizationResult（CanaryHumanAuthorizationAdapter.evaluate 契约，
+        委托 RuntimeBoundary，复用已有 HumanAuthorizationBoundary）。
+
+        authorization 只是进入执行阶段前的人工授权合同（HumanAuthorizationDecision），不执行真实晋级。
+        Controller -> RuntimeBoundary -> CanaryHumanAuthorizationAdapter -> HumanAuthorizationBoundary
+        （Controller 不直接 import canary_human_authorization_integration 模块，避免反向/旁路依赖；
+        不直接调用 authorization boundary；不既接 PromotionGate.promote() / IndependentVerifier.verify()；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不触碰 real Canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_human_authorization(request)
+
     def prepare_real_promotion_execution(self, authorization_decision: Any) -> Any:
         """real promotion execution 真实晋级连接边界：HumanAuthorizationDecision → RealPromotionExecutionResult
         （RealPromotionExecutionAdapter 契约，委托 RuntimeBoundary）。
