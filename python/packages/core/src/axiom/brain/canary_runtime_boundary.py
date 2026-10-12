@@ -166,6 +166,11 @@ from axiom.brain.canary_promotion_execution_handoff import (  # noqa: F401
     PromotionExecutionReceipt,
     PromotionExecutionHandoffBoundary,
 )
+from axiom.brain.canary_promotion_execution_receipt_integration import (  # noqa: F401
+    RECEIPT_BLOCKED,
+    CanaryPromotionExecutionReceiptAdapter,
+    CanaryPromotionExecutionReceiptResult,
+)
 from axiom.brain.canary_human_authorization import (  # noqa: F401
     HumanAuthorizationDecision,
     HumanAuthorizationBoundary,
@@ -254,6 +259,7 @@ class CanaryRuntimeBoundary:
         "_promotion_pipeline_execution_adapter",
         "_canary_promotion_pipeline_execution_adapter",
         "_promotion_execution_handoff_boundary",
+        "_canary_promotion_execution_receipt_adapter",
         "_human_authorization_boundary",
         "_real_promotion_execution_adapter",
         "_real_promotion_execution_executor",
@@ -295,6 +301,7 @@ class CanaryRuntimeBoundary:
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
         canary_promotion_pipeline_execution_adapter: Optional[CanaryPromotionPipelineExecutionAdapter] = None,
         promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
+        canary_promotion_execution_receipt_adapter: Optional[CanaryPromotionExecutionReceiptAdapter] = None,
         human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
         real_promotion_execution_adapter: Optional[RealPromotionExecutionAdapter] = None,
         real_promotion_execution_executor: Optional[RealPromotionExecutionExecutor] = None,
@@ -409,6 +416,7 @@ class CanaryRuntimeBoundary:
         # 不既接 EvidenceBinding；不提交 bounty；不访问真实目标；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_execution_handoff Fail-Closed Block。
         self._promotion_execution_handoff_boundary = promotion_execution_handoff_boundary
+        self._canary_promotion_execution_receipt_adapter = canary_promotion_execution_receipt_adapter
         # 可选 human authorization boundary（PromotionExecutionReceipt → HumanAuthorizationDecision，
         # 人工授权边界（status ∈ {AUTHORIZATION_GRANTED, AUTHORIZATION_BLOCKED, BLOCK}），只判断是否已获人工授权、
         # 不执行真实晋级、不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
@@ -1190,6 +1198,36 @@ class CanaryRuntimeBoundary:
         if self._promotion_execution_handoff_boundary is None:
             return self._promotion_execution_handoff_block("no promotion execution handoff boundary wired")
         return self._promotion_execution_handoff_boundary.evaluate(execution_result)
+
+    def prepare_canary_promotion_execution_receipt(
+        self, request: Any
+    ) -> CanaryPromotionExecutionReceiptResult:
+        """canary promotion execution receipt 凭证契约：CanaryPromotionExecutionReceiptRequest →
+        CanaryPromotionExecutionReceiptResult（复用已有 PromotionExecutionHandoffBoundary）。
+
+        本阶段不是执行真实 Promotion，只建立进入执行阶段前的 receipt contract。
+        依赖方向：RuntimeBoundary → CanaryPromotionExecutionReceiptAdapter → PromotionExecutionHandoffBoundary。
+        Controller 不直接 import canary_promotion_execution_receipt_integration 模块（仅委托 RuntimeBoundary；
+        不直接调用 receipt boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - request 缺失 → CanaryPromotionExecutionReceiptResult(BLOCK)。
+          - promotion_pipeline_execution_result 缺失 / status != EXECUTION_ALLOWED → BLOCK。
+          - 未配 canary_promotion_execution_receipt_adapter → BLOCK。
+        """
+        if self._canary_promotion_execution_receipt_adapter is None:
+            return self._canary_promotion_execution_receipt_block("no canary promotion execution receipt adapter wired")
+        return self._canary_promotion_execution_receipt_adapter.create_receipt(request)
+
+    def _canary_promotion_execution_receipt_block(self, reason: str) -> CanaryPromotionExecutionReceiptResult:
+        """canary promotion execution receipt Fail-Closed：构造一个 BLOCK 凭证结果。"""
+        return CanaryPromotionExecutionReceiptResult(
+            receipt_status=RECEIPT_BLOCKED,
+            promotion_execution_receipt=None,
+            reason=reason,
+        )
 
     def _promotion_execution_handoff_block(self, reason: str) -> PromotionExecutionReceipt:
         """Fail-Closed：构造一个 BLOCK 交接凭证。"""

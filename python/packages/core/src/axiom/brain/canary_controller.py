@@ -642,6 +642,20 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_execution_handoff(execution_result)
 
+    def prepare_canary_promotion_execution_receipt(self, request: Any) -> Any:
+        """canary promotion execution receipt 集成边界：CanaryPromotionExecutionReceiptRequest →
+        CanaryPromotionExecutionReceiptResult（CanaryPromotionExecutionReceiptAdapter.create_receipt 契约，
+        委托 RuntimeBoundary，复用已有 PromotionExecutionHandoffBoundary）。
+
+        receipt 只是进入执行阶段前的凭证契约（PromotionExecutionReceipt），不执行真实晋级。
+        Controller -> RuntimeBoundary -> CanaryPromotionExecutionReceiptAdapter -> PromotionExecutionHandoffBoundary
+        （Controller 不直接 import canary_promotion_execution_receipt_integration 模块，避免反向/旁路依赖；
+        不直接调用 receipt boundary；不既接 PromotionGate.promote() / IndependentVerifier.verify()；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不触碰 real Canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_promotion_execution_receipt(request)
+
     def prepare_human_authorization(self, execution_receipt: Any, authorized: bool = False) -> Any:
         """human authorization 人工授权边界：PromotionExecutionReceipt → HumanAuthorizationDecision
         （HumanAuthorizationBoundary 契约，委托 RuntimeBoundary）。
