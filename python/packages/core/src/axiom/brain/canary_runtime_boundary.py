@@ -133,6 +133,10 @@ from axiom.brain.canary_finding_promotion_handoff import (  # noqa: F401
     PromotionHandoffRef,
     FindingPromotionHandoffBoundary,
 )
+from axiom.brain.canary_finding_promotion_handoff_integration import (  # noqa: F401
+    CanaryFindingPromotionHandoffResult,
+    CanaryFindingPromotionHandoffAdapter,
+)
 from axiom.brain.canary_promotion_readiness import (  # noqa: F401
     PromotionReadinessReceipt,
     PromotionReadinessValidator,
@@ -229,6 +233,7 @@ class CanaryRuntimeBoundary:
         "_finding_promotion_boundary",
         "_canary_finding_promotion_adapter",
         "_finding_promotion_handoff_boundary",
+        "_canary_finding_promotion_handoff_adapter",
         "_promotion_readiness_validator",
         "_promotion_pipeline_adapter",
         "_promotion_pipeline_execution_adapter",
@@ -266,6 +271,7 @@ class CanaryRuntimeBoundary:
         finding_promotion_boundary: Optional[FindingPromotionBoundary] = None,
         canary_finding_promotion_adapter: Optional[CanaryFindingPromotionAdapter] = None,
         finding_promotion_handoff_boundary: Optional[FindingPromotionHandoffBoundary] = None,
+        canary_finding_promotion_handoff_adapter: Optional[CanaryFindingPromotionHandoffAdapter] = None,
         promotion_readiness_validator: Optional[PromotionReadinessValidator] = None,
         promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
@@ -344,6 +350,7 @@ class CanaryRuntimeBoundary:
         # Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
         # 缺省 None -> prepare_promotion_handoff Fail-Closed Block。
         self._finding_promotion_handoff_boundary = finding_promotion_handoff_boundary
+        self._canary_finding_promotion_handoff_adapter = canary_finding_promotion_handoff_adapter
         # 可选 promotion readiness validator（PromotionHandoffRef → PromotionReadinessReceipt，
         # 只建就绪性收据（PROMOTION_READY != Finding），不既接 PromotionGate / IndependentVerifier；
         # 不创建真实 Finding / 不调用 FindingStore；不既接 EvidenceBinding；不进入 Bounty
@@ -937,6 +944,34 @@ class CanaryRuntimeBoundary:
         if self._finding_promotion_handoff_boundary is None:
             return self._finding_promotion_handoff_block("no finding promotion handoff boundary wired")
         return self._finding_promotion_handoff_boundary.evaluate(promotion_decision)
+
+    def prepare_canary_finding_promotion_handoff(self, request: Any) -> CanaryFindingPromotionHandoffResult:
+        """canary finding promotion 交接集成边界：FindingPromotionDecision -> CanaryFindingPromotionHandoffResult
+        （CanaryFindingPromotionHandoffAdapter.handoff 契约，复用已有 FindingPromotionHandoffBoundary）。
+
+        handoff 只是交接引用（PromotionHandoffRef），不执行真实晋级。
+        本阶段只连接已有 FindingPromotionHandoffBoundary：不新建 handoff 机制 / 不直接 Finding() / 不直接 FindingStore。
+        依赖方向：RuntimeBoundary -> CanaryFindingPromotionHandoffAdapter -> FindingPromotionHandoffBoundary。
+        Controller 不直接 import canary_finding_promotion_handoff_integration 模块（仅委托 RuntimeBoundary；
+        不直接调用 handoff boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
+        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
+        不触发 Live Canary；不修改 EvidenceBinding）。
+
+        Fail-Closed：
+          - 未配 canary_finding_promotion_handoff_adapter → CanaryFindingPromotionHandoffResult(BLOCK)。
+          - request 缺失 / finding_promotion_decision 缺失 / decision 无效 / handoff boundary 不可用 → BLOCK。
+        """
+        if self._canary_finding_promotion_handoff_adapter is None:
+            return self._canary_finding_promotion_handoff_block("no canary finding promotion handoff adapter wired")
+        return self._canary_finding_promotion_handoff_adapter.handoff(request)
+
+    def _canary_finding_promotion_handoff_block(self, reason: str) -> CanaryFindingPromotionHandoffResult:
+        """Fail-Closed：构造一个 BLOCK finding promotion 交接结果。"""
+        return CanaryFindingPromotionHandoffResult(
+            handoff_status="BLOCK",
+            promotion_handoff_ref=None,
+            reason=reason,
+        )
 
     def _finding_promotion_handoff_block(self, reason: str) -> PromotionHandoffRef:
         """Fail-Closed：构造一个 BLOCK 交接引用。"""
