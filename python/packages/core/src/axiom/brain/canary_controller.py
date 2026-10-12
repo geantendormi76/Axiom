@@ -765,7 +765,20 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_canary_authorized_canary(request)
 
-    def prepare_canary_execution_plan(self, canary_authorization_receipt: Any) -> Any:
+    def prepare_canary_execution_plan(self, request: Any) -> Any:
+        """canary execution plan 集成边界：CanaryExecutionPlanRequest → CanaryExecutionPlanResult
+        （CanaryExecutionPlanAdapter.create_plan 契约，委托 RuntimeBoundary，复用 CanaryExecutionPreparationBoundary）。
+
+        execution plan 只是执行计划合同（CanaryExecutionPlan），不是 Real Canary Execution。
+        Controller -> RuntimeBoundary -> CanaryExecutionPlanAdapter → CanaryExecutionPreparationBoundary
+        （Controller 不直接 import canary_execution_plan_integration 模块，避免反向/旁路依赖；
+        不直接调用 execution plan adapter；不既接 PromotionGate.promote() / IndependentVerifier.verify()；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem / authorized_canary.json；不执行 Canary）。
+        """
+        return self._runtime_boundary.prepare_canary_execution_plan(request)
+
+    def prepare_canary_execution_plan_receipt(self, canary_authorization_receipt: Any) -> Any:
         """canary 执行准备边界：CanaryAuthorizationReceipt → CanaryExecutionPlan
         （CanaryExecutionPreparationBoundary 契约，委托 RuntimeBoundary）。
 
@@ -776,7 +789,7 @@ class CanaryController:
         不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
         不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
         """
-        return self._runtime_boundary.prepare_canary_execution_plan(canary_authorization_receipt)
+        return self._runtime_boundary.prepare_canary_execution_plan_receipt(canary_authorization_receipt)
 
     def prepare_canary_execution(self, request: Any) -> Any:
         """canary 执行边界：CanaryExecutionRequest -> CanaryExecutionResult

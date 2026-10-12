@@ -24,7 +24,7 @@ CanaryAuthorizationReceipt -> CanaryExecutionPreparationBoundary -> CanaryExecut
 事实 7（frozen immutable）：CanaryExecutionPlan 为 frozen dataclass，赋值抛 AttributeError。
 事实 8（Controller 不直接 import 本模块）：Controller 不 import canary_execution_preparation。
 事实 9（RuntimeBoundary 单向依赖）：RuntimeBoundary import 本模块；Controller 不 import。
-事实 10（RuntimeBoundary 委托）：RuntimeBoundary.prepare_canary_execution_plan 委托本边界。
+事实 10（RuntimeBoundary 委托）：RuntimeBoundary.prepare_canary_execution_plan_receipt 委托本边界。
 事实 11（未接线 → BLOCK）：RuntimeBoundary 未配本边界 → BLOCK。
 事实 12（无 network）：本模块不 import requests/httpx/socket/urllib。
 事实 13（无 filesystem）：本模块不 import os/json/Path；源码无 open(。
@@ -156,13 +156,13 @@ class CanaryExecutionPreparationBoundaryContractTests(unittest.TestCase):
     def test_10_runtime_boundary_delegates(self) -> None:
         boundary = CanaryRuntimeBoundary(
             execution_preparation_boundary=CanaryExecutionPreparationBoundary())
-        result = boundary.prepare_canary_execution_plan(_receipt())
+        result = boundary.prepare_canary_execution_plan_receipt(_receipt())
         self.assertEqual(result.preparation_status, PREPARATION_READY)
 
     # ---- 事实 11：未接线 → BLOCK ----
     def test_12_runtime_boundary_unwired_blocks(self) -> None:
         boundary = CanaryRuntimeBoundary()
-        result = boundary.prepare_canary_execution_plan(_receipt())
+        result = boundary.prepare_canary_execution_plan_receipt(_receipt())
         self.assertEqual(result.preparation_status, PREPARATION_BLOCKED)
 
     # ---- 事实 12：无 network ----
