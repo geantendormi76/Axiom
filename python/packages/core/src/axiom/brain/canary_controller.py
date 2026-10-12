@@ -510,6 +510,19 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_finding_promotion(candidate_ref)
 
+    def prepare_canary_finding_promotion(self, request: Any) -> Any:
+        """canary finding promotion 集成边界：FindingCandidateRef -> CanaryFindingPromotionResult
+        （CanaryFindingPromotionAdapter.promote_candidate 契约，委托 RuntimeBoundary，复用已有 FindingPromotionBoundary）。
+
+        PROMOTION_READY != Finding：只产生裁决，不创建真实 Finding。
+        Controller -> RuntimeBoundary -> CanaryFindingPromotionAdapter -> FindingPromotionBoundary
+        （Controller 不直接 import canary_finding_promotion_integration 模块，避免反向/旁路依赖；
+        不直接调用 promotion boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
+        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
+        不触发 Live Canary；不修改 EvidenceBinding）。
+        """
+        return self._runtime_boundary.prepare_canary_finding_promotion(request)
+
     def prepare_promotion_handoff(self, promotion_decision: Any) -> Any:
         """finding promotion 交接：FindingPromotionDecision → PromotionHandoffRef
         （FindingPromotionHandoffBoundary 契约，委托 RuntimeBoundary）。
