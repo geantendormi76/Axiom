@@ -550,6 +550,20 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_execution_handoff(execution_result)
 
+    def prepare_human_authorization(self, execution_receipt: Any, authorized: bool = False) -> Any:
+        """human authorization 人工授权边界：PromotionExecutionReceipt → HumanAuthorizationDecision
+        （HumanAuthorizationBoundary 契约，委托 RuntimeBoundary）。
+
+        本阶段只建立授权合同，不执行真实 Promotion；人工授权为显式信号（authorized 默认 False，
+        fail-closed；未授权不得进入 Promotion）。
+        Controller -> RuntimeBoundary → HumanAuthorizationBoundary
+        （Controller 不直接 import canary_human_authorization 模块，避免反向/旁路依赖；
+        不直接调用 authorization boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不访问真实目标；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_human_authorization(execution_receipt, authorized)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------

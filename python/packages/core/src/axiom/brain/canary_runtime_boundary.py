@@ -137,6 +137,10 @@ from axiom.brain.canary_promotion_execution_handoff import (  # noqa: F401
     PromotionExecutionReceipt,
     PromotionExecutionHandoffBoundary,
 )
+from axiom.brain.canary_human_authorization import (  # noqa: F401
+    HumanAuthorizationDecision,
+    HumanAuthorizationBoundary,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -185,6 +189,7 @@ class CanaryRuntimeBoundary:
         "_promotion_pipeline_adapter",
         "_promotion_pipeline_execution_adapter",
         "_promotion_execution_handoff_boundary",
+        "_human_authorization_boundary",
     )
 
     def __init__(
@@ -211,6 +216,7 @@ class CanaryRuntimeBoundary:
         promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
         promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
+        human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -304,8 +310,19 @@ class CanaryRuntimeBoundary:
         # 只建立进入执行阶段前的 receipt contract（handoff_status ∈ {HANDOFF_READY, BLOCK}），不执行真实晋级、
         # 不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不 persist()；
         # 不既接 EvidenceBinding；不提交 bounty；不访问真实目标；不触碰真实 Canary；不读取 filesystem）；
+        # 可选 promotion execution handoff boundary（PromotionPipelineExecutionResult → PromotionExecutionReceipt，
+        # 只建立进入执行阶段前的 receipt contract（handoff_status ∈ {HANDOFF_READY, BLOCK}），不执行真实晋级、
+        # 不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不 persist()；
+        # 不既接 EvidenceBinding；不提交 bounty；不访问真实目标；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_execution_handoff Fail-Closed Block。
         self._promotion_execution_handoff_boundary = promotion_execution_handoff_boundary
+        # 可选 human authorization boundary（PromotionExecutionReceipt → HumanAuthorizationDecision，
+        # 人工授权边界（status ∈ {AUTHORIZATION_GRANTED, AUTHORIZATION_BLOCKED, BLOCK}），只判断是否已获人工授权、
+        # 不执行真实晋级、不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
+        # persist()；不既接 EvidenceBinding；不提交 bounty；不访问真实目标；不触碰真实 Canary；不读取 filesystem；
+        # 人工授权为显式信号（authorized 默认 False，fail-closed；禁止自动授权 / 默认 allow / 绕人工确认）；
+        # 缺省 None -> prepare_human_authorization Fail-Closed Block。
+        self._human_authorization_boundary = human_authorization_boundary
 
     def finalize(
         self,
@@ -864,5 +881,34 @@ class CanaryRuntimeBoundary:
         return PromotionExecutionReceipt(
             candidate_id="",
             handoff_status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_human_authorization(self, execution_receipt: Any, authorized: bool = False) -> HumanAuthorizationDecision:
+        """human authorization 人工授权边界：PromotionExecutionReceipt → HumanAuthorizationDecision
+        （HumanAuthorizationBoundary 契约）。
+
+        本阶段只建立授权合同，不执行真实 Promotion；人工授权为显式信号（authorized 默认 False，
+        fail-closed；未授权不得进入 Promotion）。
+        依赖方向：RuntimeBoundary → HumanAuthorizationBoundary。
+        Controller 不直接 import canary_human_authorization 模块（仅委托 RuntimeBoundary；
+        不直接调用 authorization boundary；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不访问真实目标；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 human_authorization_boundary → HumanAuthorizationDecision(BLOCK)。
+          - 缺 execution_receipt / status != HANDOFF_READY → BLOCK。
+          - 未人工授权 → AUTHORIZATION_BLOCKED。
+        """
+        if self._human_authorization_boundary is None:
+            return self._human_authorization_block("no human authorization boundary wired")
+        return self._human_authorization_boundary.evaluate(execution_receipt, authorized)
+
+    def _human_authorization_block(self, reason: str) -> HumanAuthorizationDecision:
+        """Fail-Closed：构造一个 BLOCK 授权决定。"""
+        return HumanAuthorizationDecision(
+            candidate_id="",
+            status="BLOCK",
             reason=reason,
         )
