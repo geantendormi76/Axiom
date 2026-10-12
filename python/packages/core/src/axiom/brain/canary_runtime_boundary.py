@@ -162,6 +162,10 @@ from axiom.brain.canary_execution import (  # noqa: F401
     CanaryExecutionResult,
     CanaryExecutionAdapter,
 )
+from axiom.brain.canary_runtime_execution import (  # noqa: F401
+    CanaryRuntimeExecutionResult,
+    CanaryRuntimeExecutionAdapter,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -216,6 +220,7 @@ class CanaryRuntimeBoundary:
         "_authorized_canary_boundary",
         "_execution_preparation_boundary",
         "_canary_execution_adapter",
+        "_canary_runtime_execution_adapter",
     )
 
     def __init__(
@@ -248,6 +253,7 @@ class CanaryRuntimeBoundary:
         authorized_canary_boundary: Optional[AuthorizedCanaryPreparationBoundary] = None,
         execution_preparation_boundary: Optional[CanaryExecutionPreparationBoundary] = None,
         canary_execution_adapter: Optional[CanaryExecutionAdapter] = None,
+        canary_runtime_execution_adapter: Optional[CanaryRuntimeExecutionAdapter] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -376,6 +382,7 @@ class CanaryRuntimeBoundary:
         self._authorized_canary_boundary = authorized_canary_boundary
         self._execution_preparation_boundary = execution_preparation_boundary
         self._canary_execution_adapter = canary_execution_adapter
+        self._canary_runtime_execution_adapter = canary_runtime_execution_adapter
 
     def finalize(
         self,
@@ -1102,6 +1109,36 @@ class CanaryRuntimeBoundary:
         if self._canary_execution_adapter is None:
             return self._execution_adapter_block("no canary execution adapter wired")
         return self._canary_execution_adapter.generate(request)
+
+    def prepare_canary_runtime_execution(self, request: Any) -> CanaryRuntimeExecutionResult:
+        """canary 运行时执行边界：CanaryExecutionResult -> CanaryRuntimeExecutionResult
+        （CanaryRuntimeExecutionAdapter.execute 契约）。
+
+        本阶段只建立 Runtime Contract：只生成 CanaryRuntimeExecutionResult，不进入真实 Canary 执行。
+        依赖方向：RuntimeBoundary -> CanaryRuntimeExecutionAdapter。
+        Controller 不直接 import canary_runtime_execution 模块（仅委托 RuntimeBoundary；
+        不直接调用 runtime execution adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不写入 EvidenceStore；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 canary_runtime_execution_adapter → CanaryRuntimeExecutionResult(BLOCK)。
+          - request 缺失 / execution_result 缺失 / execution_result.status 未就绪 /
+            runtime_mode 缺失 → BLOCK。
+        """
+        if self._canary_runtime_execution_adapter is None:
+            return self._canary_runtime_execution_adapter_block("no canary runtime execution adapter wired")
+        return self._canary_runtime_execution_adapter.execute(request)
+
+    def _canary_runtime_execution_adapter_block(self, reason: str) -> CanaryRuntimeExecutionResult:
+        """Fail-Closed：构造一个 BLOCK 运行时执行结果。"""
+        return CanaryRuntimeExecutionResult(
+            execution_status="BLOCK",
+            target_identity="",
+            scope="",
+            runtime_reference="",
+            reason=reason,
+        )
 
     def _execution_adapter_block(self, reason: str) -> CanaryExecutionResult:
         """Fail-Closed：构造一个 BLOCK 执行结果。"""
