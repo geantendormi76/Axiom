@@ -206,6 +206,12 @@ from axiom.brain.canary_authorized_config import (  # noqa: F401
     CanaryAuthorizationReceipt,
     AuthorizedCanaryPreparationBoundary,
 )
+from axiom.brain.canary_authorized_canary_integration import (  # noqa: F401
+    AUTHORIZATION_BLOCKED,
+    AUTHORIZATION_READY,
+    CanaryAuthorizedCanaryAdapter,
+    CanaryAuthorizedCanaryResult,
+)
 from axiom.brain.canary_execution_preparation import (  # noqa: F401
     CanaryExecutionPlan,
     CanaryExecutionPreparationBoundary,
@@ -285,6 +291,7 @@ class CanaryRuntimeBoundary:
         "_real_promotion_execution_executor",
         "_canary_real_promotion_execution_receipt_adapter",
         "_authorized_canary_boundary",
+        "_canary_authorized_canary_adapter",
         "_execution_preparation_boundary",
         "_canary_execution_adapter",
         "_canary_runtime_execution_adapter",
@@ -330,6 +337,7 @@ class CanaryRuntimeBoundary:
         real_promotion_execution_executor: Optional[RealPromotionExecutionExecutor] = None,
         canary_real_promotion_execution_receipt_adapter: Optional[CanaryRealPromotionExecutionReceiptAdapter] = None,
         authorized_canary_boundary: Optional[AuthorizedCanaryPreparationBoundary] = None,
+        canary_authorized_canary_adapter: Optional[CanaryAuthorizedCanaryAdapter] = None,
         execution_preparation_boundary: Optional[CanaryExecutionPreparationBoundary] = None,
         canary_execution_adapter: Optional[CanaryExecutionAdapter] = None,
         canary_runtime_execution_adapter: Optional[CanaryRuntimeExecutionAdapter] = None,
@@ -471,6 +479,7 @@ class CanaryRuntimeBoundary:
         self._real_promotion_execution_executor = real_promotion_execution_executor
         self._canary_real_promotion_execution_receipt_adapter = canary_real_promotion_execution_receipt_adapter
         self._authorized_canary_boundary = authorized_canary_boundary
+        self._canary_authorized_canary_adapter = canary_authorized_canary_adapter
         self._execution_preparation_boundary = execution_preparation_boundary
         self._canary_execution_adapter = canary_execution_adapter
         self._canary_runtime_execution_adapter = canary_runtime_execution_adapter
@@ -1458,6 +1467,34 @@ class CanaryRuntimeBoundary:
         if self._authorized_canary_boundary is None:
             return self._authorized_canary_block("no authorized canary boundary wired")
         return self._authorized_canary_boundary.evaluate(real_promotion_execution_result)
+
+    def prepare_canary_authorized_canary(self, request: Any) -> CanaryAuthorizedCanaryResult:
+        """canary authorized canary 授权准备契约：CanaryAuthorizedCanaryRequest →
+        CanaryAuthorizedCanaryResult（复用已有 AuthorizedCanaryPreparationBoundary）。
+
+        本阶段只建立授权准备契约，不进入真实 live canary 执行。
+        依赖方向：RuntimeBoundary → CanaryAuthorizedCanaryAdapter → AuthorizedCanaryPreparationBoundary。
+        Controller 不直接 import canary_authorized_canary_integration 模块（仅委托 RuntimeBoundary；
+        不直接调用 authorized canary adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem / authorized_canary.json）。
+
+        Fail-Closed：
+          - request 缺失 → CanaryAuthorizedCanaryResult(BLOCK)。
+          - real_promotion_execution_receipt 缺失 / status != EXECUTION_ACCEPTED → BLOCK。
+          - 未配 canary_authorized_canary_adapter → BLOCK。
+        """
+        if self._canary_authorized_canary_adapter is None:
+            return self._canary_authorized_canary_block("no canary authorized canary adapter wired")
+        return self._canary_authorized_canary_adapter.prepare_authorization(request)
+
+    def _canary_authorized_canary_block(self, reason: str) -> CanaryAuthorizedCanaryResult:
+        """canary authorized canary Fail-Closed：构造一个 BLOCK 授权结果。"""
+        return CanaryAuthorizedCanaryResult(
+            authorization_status=AUTHORIZATION_BLOCKED,
+            canary_authorization_receipt=None,
+            reason=reason,
+        )
 
     def _authorized_canary_block(self, reason: str) -> CanaryAuthorizationReceipt:
         """Fail-Closed：构造一个 BLOCK 授权准备回执。"""
