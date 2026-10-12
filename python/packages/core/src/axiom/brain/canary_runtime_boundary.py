@@ -154,8 +154,13 @@ from axiom.brain.canary_promotion_pipeline_integration import (  # noqa: F401
     CanaryPromotionPipelineAdapter,
 )
 from axiom.brain.canary_promotion_pipeline_execution import (  # noqa: F401
+    EXECUTION_BLOCKED,
     PromotionPipelineExecutionResult,
     PromotionPipelineExecutionAdapter,
+)
+from axiom.brain.canary_promotion_pipeline_execution_integration import (  # noqa: F401
+    CanaryPromotionPipelineExecutionAdapter,
+    CanaryPromotionPipelineExecutionResult,
 )
 from axiom.brain.canary_promotion_execution_handoff import (  # noqa: F401
     PromotionExecutionReceipt,
@@ -247,6 +252,7 @@ class CanaryRuntimeBoundary:
         "_promotion_pipeline_adapter",
         "_canary_promotion_pipeline_adapter",
         "_promotion_pipeline_execution_adapter",
+        "_canary_promotion_pipeline_execution_adapter",
         "_promotion_execution_handoff_boundary",
         "_human_authorization_boundary",
         "_real_promotion_execution_adapter",
@@ -287,6 +293,7 @@ class CanaryRuntimeBoundary:
         promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
         canary_promotion_pipeline_adapter: Optional[CanaryPromotionPipelineAdapter] = None,
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
+        canary_promotion_pipeline_execution_adapter: Optional[CanaryPromotionPipelineExecutionAdapter] = None,
         promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
         human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
         real_promotion_execution_adapter: Optional[RealPromotionExecutionAdapter] = None,
@@ -391,6 +398,7 @@ class CanaryRuntimeBoundary:
         # persist()；不既接 EvidenceBinding；不提交 bounty；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_pipeline_execution Fail-Closed Block。
         self._promotion_pipeline_execution_adapter = promotion_pipeline_execution_adapter
+        self._canary_promotion_pipeline_execution_adapter = canary_promotion_pipeline_execution_adapter
         # 可选 promotion execution handoff boundary（PromotionPipelineExecutionResult → PromotionExecutionReceipt，
         # 只建立进入执行阶段前的 receipt contract（handoff_status ∈ {HANDOFF_READY, BLOCK}），不执行真实晋级、
         # 不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不 persist()；
@@ -1125,6 +1133,36 @@ class CanaryRuntimeBoundary:
         if self._promotion_pipeline_execution_adapter is None:
             return self._promotion_pipeline_execution_block("no promotion pipeline execution adapter wired")
         return self._promotion_pipeline_execution_adapter.evaluate(pipeline_result)
+
+    def prepare_canary_promotion_pipeline_execution(
+        self, request: Any
+    ) -> CanaryPromotionPipelineExecutionResult:
+        """canary promotion pipeline execution 受控执行调用边界：CanaryPromotionPipelineExecutionRequest →
+        CanaryPromotionPipelineExecutionResult（复用已有 PromotionPipelineExecutionAdapter）。
+
+        本阶段是真实晋级前的最后一个受控边界：只判断执行是否允许，不执行真实晋级。
+        依赖方向：RuntimeBoundary → CanaryPromotionPipelineExecutionAdapter → PromotionPipelineExecutionAdapter。
+        Controller 不直接 import canary_promotion_pipeline_execution_integration 模块（仅委托 RuntimeBoundary；
+        不直接调用 execution adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - request 缺失 → CanaryPromotionPipelineExecutionResult(BLOCK)。
+          - promotion_pipeline_result 缺失 / status != PIPELINE_READY → BLOCK。
+          - 未配 canary_promotion_pipeline_execution_adapter → BLOCK。
+        """
+        if self._canary_promotion_pipeline_execution_adapter is None:
+            return self._canary_promotion_pipeline_execution_block("no canary promotion pipeline execution adapter wired")
+        return self._canary_promotion_pipeline_execution_adapter.execute(request)
+
+    def _canary_promotion_pipeline_execution_block(self, reason: str) -> CanaryPromotionPipelineExecutionResult:
+        """canary promotion pipeline execution Fail-Closed：构造一个 BLOCK 执行结果。"""
+        return CanaryPromotionPipelineExecutionResult(
+            execution_status=EXECUTION_BLOCKED,
+            promotion_pipeline_execution_result=None,
+            reason=reason,
+        )
 
     def _promotion_pipeline_execution_block(self, reason: str) -> PromotionPipelineExecutionResult:
         """Fail-Closed：构造一个 BLOCK 执行结果。"""
