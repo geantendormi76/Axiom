@@ -129,6 +129,10 @@ from axiom.brain.canary_promotion_pipeline_adapter import (  # noqa: F401
     PromotionPipelineResult,
     PromotionPipelineAdapter,
 )
+from axiom.brain.canary_promotion_pipeline_execution import (  # noqa: F401
+    PromotionPipelineExecutionResult,
+    PromotionPipelineExecutionAdapter,
+)
 from axiom.brain.canary_execution_runner_adapter import (  # noqa: F401
     ExecutionResultRef,
     ExecutionRunnerAdapter,  # AT76-85 adapter（ControlledExecutionDecision -> ExecutionResultRef）；
@@ -175,6 +179,7 @@ class CanaryRuntimeBoundary:
         "_finding_promotion_handoff_boundary",
         "_promotion_readiness_validator",
         "_promotion_pipeline_adapter",
+        "_promotion_pipeline_execution_adapter",
     )
 
     def __init__(
@@ -199,6 +204,7 @@ class CanaryRuntimeBoundary:
         finding_promotion_handoff_boundary: Optional[FindingPromotionHandoffBoundary] = None,
         promotion_readiness_validator: Optional[PromotionReadinessValidator] = None,
         promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
+        promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -272,8 +278,18 @@ class CanaryRuntimeBoundary:
         # 只建立连接契约（pipeline_status ∈ {PIPELINE_READY, PIPELINE_UNAVAILABLE}），不既接
         # PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
         # persist()；不既接 EvidenceBinding；不调用 bounty API；不触碰真实 Canary；不读取 filesystem）；
+        # 可选 existing promotion pipeline adapter（PromotionReadinessReceipt → PromotionPipelineResult，
+        # 只建立连接契约（pipeline_status ∈ {PIPELINE_READY, PIPELINE_UNAVAILABLE}），不既接
+        # PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
+        # persist()；不既接 EvidenceBinding；不调用 bounty API；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_pipeline Fail-Closed Block。
         self._promotion_pipeline_adapter = promotion_pipeline_adapter
+        # 可选 promotion pipeline execution adapter（PromotionPipelineResult → PromotionPipelineExecutionResult，
+        # 受控执行调用边界（execution_status ∈ {EXECUTION_ALLOWED, BLOCK}），只判断执行是否允许、不执行真实
+        # 晋级、不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
+        # persist()；不既接 EvidenceBinding；不提交 bounty；不触碰真实 Canary；不读取 filesystem）；
+        # 缺省 None -> prepare_promotion_pipeline_execution Fail-Closed Block。
+        self._promotion_pipeline_execution_adapter = promotion_pipeline_execution_adapter
 
     def finalize(
         self,
@@ -778,5 +794,32 @@ class CanaryRuntimeBoundary:
         return PromotionPipelineResult(
             candidate_id="",
             pipeline_status="BLOCK",
+            reason=reason,
+        )
+
+    def prepare_promotion_pipeline_execution(self, pipeline_result: Any) -> PromotionPipelineExecutionResult:
+        """promotion pipeline execution 受控执行调用边界：PromotionPipelineResult →
+        PromotionPipelineExecutionResult（PromotionPipelineExecutionAdapter 契约）。
+
+        本阶段是真实晋级前的最后一个受控边界：只判断执行是否允许，不执行真实晋级。
+        依赖方向：RuntimeBoundary → PromotionPipelineExecutionAdapter。
+        Controller 不直接 import canary_promotion_pipeline_execution 模块（仅委托 RuntimeBoundary；
+        不直接调用 execution adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不触碰 real canary；不读取 filesystem）。
+
+        Fail-Closed：
+          - 未配 promotion_pipeline_execution_adapter → PromotionPipelineExecutionResult(BLOCK)。
+          - 缺 pipeline_result / status != PIPELINE_READY → BLOCK。
+        """
+        if self._promotion_pipeline_execution_adapter is None:
+            return self._promotion_pipeline_execution_block("no promotion pipeline execution adapter wired")
+        return self._promotion_pipeline_execution_adapter.evaluate(pipeline_result)
+
+    def _promotion_pipeline_execution_block(self, reason: str) -> PromotionPipelineExecutionResult:
+        """Fail-Closed：构造一个 BLOCK 执行结果。"""
+        return PromotionPipelineExecutionResult(
+            candidate_id="",
+            execution_status="BLOCK",
             reason=reason,
         )

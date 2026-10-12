@@ -524,6 +524,19 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_pipeline(receipt)
 
+    def prepare_promotion_pipeline_execution(self, pipeline_result: Any) -> Any:
+        """promotion pipeline execution 受控执行调用边界：PromotionPipelineResult →
+        PromotionPipelineExecutionResult（PromotionPipelineExecutionAdapter 契约，委托 RuntimeBoundary）。
+
+        本阶段是真实晋级前的最后一个受控边界：只判断执行是否允许，不执行真实晋级。
+        Controller -> RuntimeBoundary → PromotionPipelineExecutionAdapter
+        （Controller 不直接 import canary_promotion_pipeline_execution 模块，避免反向/旁路依赖；
+        不直接调用 execution adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
+        不提交 bounty；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_promotion_pipeline_execution(pipeline_result)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
