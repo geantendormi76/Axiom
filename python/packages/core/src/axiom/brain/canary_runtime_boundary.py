@@ -236,6 +236,13 @@ from axiom.brain.canary_runtime_execution import (  # noqa: F401
 from axiom.brain.canary_runtime_execution_integration import (  # noqa: F401
     CanaryRuntimeExecutionIntegrationAdapter,
 )
+from axiom.brain.canary_runtime_execution_receipt_integration import (  # noqa: F401
+    CanaryRuntimeExecutionReceiptIntegrationAdapter,
+    CanaryRuntimeExecutionReceiptResult,
+)
+from axiom.brain.canary_runtime_execution_receipt import (  # noqa: F401
+    CanaryRuntimeExecutionReceiptBoundary,
+)
 from axiom.brain.canary_runtime_evidence import (  # noqa: F401
     CanaryRuntimeEvidenceRecord,
     CanaryRuntimeEvidenceCaptureBoundary,
@@ -310,6 +317,7 @@ class CanaryRuntimeBoundary:
         "_canary_execution_integration_adapter",
         "_canary_runtime_execution_adapter",
         "_canary_runtime_execution_integration_adapter",
+        "_canary_runtime_execution_receipt_integration_adapter",
         "_canary_runtime_evidence_boundary",
     )
 
@@ -360,6 +368,12 @@ class CanaryRuntimeBoundary:
         canary_runtime_execution_adapter: Optional[CanaryRuntimeExecutionAdapter] = None,
         canary_runtime_execution_integration_adapter: Optional[
             CanaryRuntimeExecutionIntegrationAdapter
+        ] = None,
+        canary_runtime_execution_receipt_boundary: Optional[
+            CanaryRuntimeExecutionReceiptBoundary
+        ] = None,
+        canary_runtime_execution_receipt_integration_adapter: Optional[
+            CanaryRuntimeExecutionReceiptIntegrationAdapter
         ] = None,
         canary_runtime_evidence_boundary: Optional[CanaryRuntimeEvidenceCaptureBoundary] = None,
     ) -> None:
@@ -526,6 +540,19 @@ class CanaryRuntimeBoundary:
             )
         else:
             self._canary_runtime_execution_integration_adapter = None
+        if canary_runtime_execution_receipt_integration_adapter is not None:
+            self._canary_runtime_execution_receipt_integration_adapter = (
+                canary_runtime_execution_receipt_integration_adapter
+            )
+        elif canary_runtime_execution_receipt_boundary is not None:
+            # 复用已有 CanaryRuntimeExecutionReceiptBoundary（Phase 11-I）构建运行时执行回执集成边界。
+            self._canary_runtime_execution_receipt_integration_adapter = (
+                CanaryRuntimeExecutionReceiptIntegrationAdapter(
+                    canary_runtime_execution_receipt_boundary=canary_runtime_execution_receipt_boundary
+                )
+            )
+        else:
+            self._canary_runtime_execution_receipt_integration_adapter = None
         self._canary_runtime_evidence_boundary = canary_runtime_evidence_boundary
 
     def finalize(
@@ -1686,6 +1713,40 @@ class CanaryRuntimeBoundary:
                 "canary runtime execution integration adapter unavailable"
             )
         return self._canary_runtime_execution_integration_adapter.execute(request)
+
+    def prepare_canary_runtime_execution_receipt_integration(
+        self, request: Any
+    ) -> CanaryRuntimeExecutionReceiptResult:
+        """canary 运行时执行回执集成边界：CanaryRuntimeExecutionResult -> CanaryRuntimeExecutionReceipt
+        （CanaryRuntimeExecutionReceiptIntegrationAdapter.create_receipt 契约，Phase 11-I）。
+
+        本阶段只建立 Receipt 凭证契约：只生成 CanaryRuntimeExecutionReceipt，
+        不进入真实运行时执行。复用 CanaryRuntimeExecutionReceiptBoundary（duck typing），
+        不新建 receipt 引擎 / scheduler / network layer。
+        依赖方向：RuntimeBoundary -> CanaryRuntimeExecutionReceiptIntegrationAdapter ->
+        CanaryRuntimeExecutionReceiptBoundary。
+        Controller 不直接 import canary_runtime_execution_receipt_integration 模块（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 _canary_runtime_execution_receipt_integration_adapter → CanaryRuntimeExecutionReceiptResult(BLOCK)。
+          - request 缺失 / runtime_execution_result 缺失 / runtime_execution_status 未就绪 /
+            receipt capability 缺失 → BLOCK。
+        """
+        if self._canary_runtime_execution_receipt_integration_adapter is None:
+            return self._canary_runtime_execution_receipt_block(
+                "canary runtime execution receipt integration adapter unavailable"
+            )
+        return self._canary_runtime_execution_receipt_integration_adapter.create_receipt(request)
+
+    def _canary_runtime_execution_receipt_block(
+        self, reason: str
+    ) -> CanaryRuntimeExecutionReceiptResult:
+        """Fail-Closed：构造一个 BLOCK 运行时执行回执结果。"""
+        return CanaryRuntimeExecutionReceiptResult(
+            receipt_status="BLOCK",
+            runtime_execution_receipt=None,
+            reason=reason,
+        )
 
     def prepare_canary_runtime_evidence(self, request: Any) -> CanaryRuntimeEvidenceRecord:
         """canary 运行时证据捕获边界：CanaryRuntimeExecutionResult -> CanaryRuntimeEvidenceRecord

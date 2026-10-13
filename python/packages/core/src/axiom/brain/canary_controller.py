@@ -846,6 +846,21 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_canary_runtime_execution_integration(request)
 
+    def prepare_canary_runtime_execution_receipt_integration(self, request: Any) -> Any:
+        """canary 运行时执行回执集成边界：CanaryRuntimeExecutionResult -> CanaryRuntimeExecutionReceipt
+        （CanaryRuntimeExecutionReceiptIntegrationAdapter.create_receipt 契约，委托 RuntimeBoundary，Phase 11-I）。
+
+        本阶段只建立 Receipt 凭证契约：只生成 CanaryRuntimeExecutionReceipt，
+        不进入真实运行时执行。复用 CanaryRuntimeExecutionReceiptBoundary（duck typing），
+        不新建 receipt 引擎 / scheduler / network layer。
+        Controller -> RuntimeBoundary -> CanaryRuntimeExecutionReceiptIntegrationAdapter -> CanaryRuntimeExecutionReceiptBoundary
+        （Controller 不直接 import canary_runtime_execution_receipt_integration 模块，避免反向/旁路依赖；
+        不直接调用 runtime execution receipt integration adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不写入 EvidenceStore；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_runtime_execution_receipt_integration(request)
+
     def prepare_canary_runtime_evidence(self, request: Any) -> Any:
         """canary 运行时证据捕获边界：CanaryRuntimeExecutionResult -> CanaryRuntimeEvidenceRecord
         （CanaryRuntimeEvidenceCaptureBoundary.capture 契约，委托 RuntimeBoundary）。
