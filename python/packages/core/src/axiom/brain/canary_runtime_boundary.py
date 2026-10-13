@@ -243,6 +243,12 @@ from axiom.brain.canary_runtime_execution_receipt_integration import (  # noqa: 
 from axiom.brain.canary_runtime_execution_receipt import (  # noqa: F401
     CanaryRuntimeExecutionReceiptBoundary,
 )
+from axiom.brain.canary_runtime_evidence_integration import (  # noqa: F401
+    CanaryRuntimeEvidenceIntegrationAdapter,
+    CanaryRuntimeEvidence,
+    CanaryRuntimeEvidenceBoundary,
+    RUNTIME_EVIDENCE_BLOCKED,
+)
 from axiom.brain.canary_runtime_evidence import (  # noqa: F401
     CanaryRuntimeEvidenceRecord,
     CanaryRuntimeEvidenceCaptureBoundary,
@@ -318,6 +324,7 @@ class CanaryRuntimeBoundary:
         "_canary_runtime_execution_adapter",
         "_canary_runtime_execution_integration_adapter",
         "_canary_runtime_execution_receipt_integration_adapter",
+        "_canary_runtime_evidence_integration_adapter",
         "_canary_runtime_evidence_boundary",
     )
 
@@ -376,6 +383,12 @@ class CanaryRuntimeBoundary:
             CanaryRuntimeExecutionReceiptIntegrationAdapter
         ] = None,
         canary_runtime_evidence_boundary: Optional[CanaryRuntimeEvidenceCaptureBoundary] = None,
+        canary_runtime_evidence_integration_adapter: Optional[
+            CanaryRuntimeEvidenceIntegrationAdapter
+        ] = None,
+        canary_runtime_evidence_capability_boundary: Optional[
+            CanaryRuntimeEvidenceBoundary
+        ] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
         self._binding = binding or EvidenceBinding()
@@ -553,6 +566,19 @@ class CanaryRuntimeBoundary:
             )
         else:
             self._canary_runtime_execution_receipt_integration_adapter = None
+        if canary_runtime_evidence_integration_adapter is not None:
+            self._canary_runtime_evidence_integration_adapter = (
+                canary_runtime_evidence_integration_adapter
+            )
+        elif canary_runtime_evidence_capability_boundary is not None:
+            # 复用已有 CanaryRuntimeEvidenceBoundary（Phase 11-J）构建运行时证据集成边界。
+            self._canary_runtime_evidence_integration_adapter = (
+                CanaryRuntimeEvidenceIntegrationAdapter(
+                    canary_runtime_evidence_capability_boundary=canary_runtime_evidence_capability_boundary
+                )
+            )
+        else:
+            self._canary_runtime_evidence_integration_adapter = None
         self._canary_runtime_evidence_boundary = canary_runtime_evidence_boundary
 
     def finalize(
@@ -1737,6 +1763,35 @@ class CanaryRuntimeBoundary:
                 "canary runtime execution receipt integration adapter unavailable"
             )
         return self._canary_runtime_execution_receipt_integration_adapter.create_receipt(request)
+
+    def prepare_canary_runtime_evidence_integration(self, request: Any) -> CanaryRuntimeEvidence:
+        """CanaryRuntimeEvidenceRequest -> CanaryRuntimeEvidence（委托 CanaryRuntimeEvidenceIntegrationAdapter）。
+
+        Controller 不直接 import canary_runtime_evidence_integration 模块（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 _canary_runtime_evidence_integration_adapter → CanaryRuntimeEvidence(BLOCK)。
+          - request 缺失 / runtime_receipt 缺失 / receipt status 未就绪 /
+            evidence capability 缺失 → BLOCK。
+        """
+        if self._canary_runtime_evidence_integration_adapter is None:
+            return self._canary_runtime_evidence_integration_block(
+                "canary runtime evidence integration adapter unavailable"
+            )
+        return self._canary_runtime_evidence_integration_adapter.prepare_evidence(request)
+
+    def _canary_runtime_evidence_integration_block(
+        self, reason: str
+    ) -> CanaryRuntimeEvidence:
+        """Fail-Closed：构造一个 BLOCK 运行时证据准备合同结果。"""
+        return CanaryRuntimeEvidence(
+            receipt_id="",
+            runtime_reference="",
+            target_identity="",
+            scope="",
+            evidence_status=RUNTIME_EVIDENCE_BLOCKED,
+            reason=reason,
+        )
 
     def _canary_runtime_execution_receipt_block(
         self, reason: str
