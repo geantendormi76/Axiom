@@ -267,6 +267,12 @@ from axiom.brain.canary_submission_preparation_integration import (  # noqa: F40
     CanarySubmissionPreparationBoundary,
     SUBMISSION_PREPARATION_BLOCKED,
 )
+from axiom.brain.canary_submission_package_integration import (  # noqa: F401
+    CanarySubmissionPackageIntegrationAdapter,
+    CanarySubmissionPackageRequest,
+    CanarySubmissionPackage,
+    SUBMISSION_PACKAGE_BLOCKED,
+)
 from axiom.brain.canary_runtime_evidence import (  # noqa: F401
     CanaryRuntimeEvidenceRecord,
     CanaryRuntimeEvidenceCaptureBoundary,
@@ -347,6 +353,7 @@ class CanaryRuntimeBoundary:
         "_canary_evidence_verification_integration_adapter",
         "_canary_verification_receipt_integration_adapter",
         "_canary_submission_preparation_integration_adapter",
+        "_canary_submission_package_integration_adapter",
     )
 
     def __init__(
@@ -427,6 +434,12 @@ class CanaryRuntimeBoundary:
         ] = None,
         canary_submission_preparation_capability_boundary: Optional[
             CanarySubmissionPreparationBoundary
+        ] = None,
+        canary_submission_package_integration_adapter: Optional[
+            CanarySubmissionPackageIntegrationAdapter
+        ] = None,
+        canary_submission_package_capability_boundary: Optional[
+            CanarySubmissionPackageBoundary
         ] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
@@ -658,6 +671,19 @@ class CanaryRuntimeBoundary:
             )
         else:
             self._canary_submission_preparation_integration_adapter = None
+        if canary_submission_package_integration_adapter is not None:
+            self._canary_submission_package_integration_adapter = (
+                canary_submission_package_integration_adapter
+            )
+        elif canary_submission_package_capability_boundary is not None:
+            # 复用已有 CanarySubmissionPackageBoundary（Phase 11-N）构建提交包集成边界。
+            self._canary_submission_package_integration_adapter = (
+                CanarySubmissionPackageIntegrationAdapter(
+                    canary_submission_package_capability_boundary=canary_submission_package_capability_boundary
+                )
+            )
+        else:
+            self._canary_submission_package_integration_adapter = None
 
     def finalize(
         self,
@@ -1952,6 +1978,35 @@ class CanaryRuntimeBoundary:
             target_identity="",
             scope="",
             preparation_status=SUBMISSION_PREPARATION_BLOCKED,
+            reason=reason,
+        )
+
+    def prepare_canary_submission_package(
+        self, request: Any
+    ) -> CanarySubmissionPackage:
+        """CanarySubmissionPreparationResult → CanarySubmissionPackage（Phase 11-N）。
+
+        Fail-Closed：
+          - 未配 _canary_submission_package_integration_adapter → CanarySubmissionPackage(BLOCK)。
+          - request 缺失 / preparation_result 缺失 / preparation status 未就绪 /
+            package capability 缺失 → BLOCK。
+        """
+        if self._canary_submission_package_integration_adapter is None:
+            return self._canary_submission_package_block(
+                "canary submission package integration adapter unavailable"
+            )
+        return self._canary_submission_package_integration_adapter.prepare_package(request)
+
+    def _canary_submission_package_block(
+        self, reason: str
+    ) -> CanarySubmissionPackage:
+        """Fail-Closed：构造一个 BLOCK 提交包合同结果。"""
+        return CanarySubmissionPackage(
+            evidence_id="",
+            target_identity="",
+            scope="",
+            package_status=SUBMISSION_PACKAGE_BLOCKED,
+            package=None,
             reason=reason,
         )
 

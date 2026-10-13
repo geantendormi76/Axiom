@@ -930,6 +930,21 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_canary_submission_preparation(request)
 
+    def prepare_canary_submission_package(self, request: Any) -> Any:
+        """canary 提交包集成边界：CanarySubmissionPreparationResult -> CanarySubmissionPackage
+        （CanarySubmissionPackageIntegrationAdapter.prepare_package 契约，委托 RuntimeBoundary，Phase 11-N）。
+
+        本阶段只建立 Submission Package Contract：把提交准备结果连接到提交包契约，
+        只生成 CanarySubmissionPackage（复用既有 BountySubmissionPackage package engine），
+        不进入真实 bounty submission。
+        Controller -> RuntimeBoundary -> CanarySubmissionPackageIntegrationAdapter -> CanarySubmissionPackageBoundary
+        （Controller 不直接 import canary_submission_package_integration 模块，避免反向/旁路依赖；
+        不直接调用 submission package integration adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不写入 EvidenceStore；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_submission_package(request)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
