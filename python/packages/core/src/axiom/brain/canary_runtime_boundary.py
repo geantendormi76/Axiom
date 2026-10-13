@@ -255,6 +255,12 @@ from axiom.brain.canary_evidence_verification_integration import (  # noqa: F401
     CanaryEvidenceVerificationBoundary,
     EVIDENCE_VERIFICATION_BLOCKED,
 )
+from axiom.brain.canary_verification_receipt_integration import (  # noqa: F401
+    CanaryVerificationReceiptIntegrationAdapter,
+    CanaryVerificationReceipt,
+    CanaryVerificationReceiptBoundary,
+    VERIFICATION_RECEIPT_BLOCKED,
+)
 from axiom.brain.canary_runtime_evidence import (  # noqa: F401
     CanaryRuntimeEvidenceRecord,
     CanaryRuntimeEvidenceCaptureBoundary,
@@ -333,6 +339,7 @@ class CanaryRuntimeBoundary:
         "_canary_runtime_evidence_integration_adapter",
         "_canary_runtime_evidence_boundary",
         "_canary_evidence_verification_integration_adapter",
+        "_canary_verification_receipt_integration_adapter",
     )
 
     def __init__(
@@ -401,6 +408,12 @@ class CanaryRuntimeBoundary:
         ] = None,
         canary_evidence_verification_capability_boundary: Optional[
             CanaryEvidenceVerificationBoundary
+        ] = None,
+        canary_verification_receipt_integration_adapter: Optional[
+            CanaryVerificationReceiptIntegrationAdapter
+        ] = None,
+        canary_verification_receipt_capability_boundary: Optional[
+            CanaryVerificationReceiptBoundary
         ] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
@@ -606,6 +619,19 @@ class CanaryRuntimeBoundary:
             )
         else:
             self._canary_evidence_verification_integration_adapter = None
+        if canary_verification_receipt_integration_adapter is not None:
+            self._canary_verification_receipt_integration_adapter = (
+                canary_verification_receipt_integration_adapter
+            )
+        elif canary_verification_receipt_capability_boundary is not None:
+            # 复用已有 CanaryVerificationReceiptBoundary（Phase 11-L）构建验证回执集成边界。
+            self._canary_verification_receipt_integration_adapter = (
+                CanaryVerificationReceiptIntegrationAdapter(
+                    canary_verification_receipt_capability_boundary=canary_verification_receipt_capability_boundary
+                )
+            )
+        else:
+            self._canary_verification_receipt_integration_adapter = None
 
     def finalize(
         self,
@@ -1844,6 +1870,34 @@ class CanaryRuntimeBoundary:
             target_identity="",
             scope="",
             verification_status=EVIDENCE_VERIFICATION_BLOCKED,
+            reason=reason,
+        )
+
+    def prepare_canary_verification_receipt(self, request: Any) -> CanaryVerificationReceipt:
+        """CanaryVerificationReceiptRequest -> CanaryVerificationReceipt（委托 CanaryVerificationReceiptIntegrationAdapter）。
+
+        Controller 不直接 import canary_verification_receipt_integration 模块（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 _canary_verification_receipt_integration_adapter → CanaryVerificationReceipt(BLOCK)。
+          - request 缺失 / verification_result 缺失 / verification status 未就绪 /
+            receipt capability 缺失 → BLOCK。
+        """
+        if self._canary_verification_receipt_integration_adapter is None:
+            return self._canary_verification_receipt_block(
+                "canary verification receipt integration adapter unavailable"
+            )
+        return self._canary_verification_receipt_integration_adapter.create_receipt(request)
+
+    def _canary_verification_receipt_block(
+        self, reason: str
+    ) -> CanaryVerificationReceipt:
+        """Fail-Closed：构造一个 BLOCK 验证回执合同结果。"""
+        return CanaryVerificationReceipt(
+            evidence_id="",
+            target_identity="",
+            scope="",
+            receipt_status=VERIFICATION_RECEIPT_BLOCKED,
             reason=reason,
         )
 

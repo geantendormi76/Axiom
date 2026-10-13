@@ -902,6 +902,20 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_canary_evidence_verification(request)
 
+    def prepare_canary_verification_receipt(self, request: Any) -> Any:
+        """canary 验证回执集成边界：CanaryEvidenceVerificationResult -> CanaryVerificationReceipt
+        （CanaryVerificationReceiptIntegrationAdapter.create_receipt 契约，委托 RuntimeBoundary，Phase 11-L）。
+
+        本阶段只建立 Verification Receipt Contract：把验证结果连接到验证回执契约，
+        只生成 CanaryVerificationReceipt，不进入真实验证。
+        Controller -> RuntimeBoundary -> CanaryVerificationReceiptIntegrationAdapter -> CanaryVerificationReceiptBoundary
+        （Controller 不直接 import canary_verification_receipt_integration 模块，避免反向/旁路依赖；
+        不直接调用 verification receipt integration adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不写入 EvidenceStore；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
+        """
+        return self._runtime_boundary.prepare_canary_verification_receipt(request)
+
     # --------------------------------------------------------------
     # 辅助
     # --------------------------------------------------------------
