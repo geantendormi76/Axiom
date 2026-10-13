@@ -261,6 +261,12 @@ from axiom.brain.canary_verification_receipt_integration import (  # noqa: F401
     CanaryVerificationReceiptBoundary,
     VERIFICATION_RECEIPT_BLOCKED,
 )
+from axiom.brain.canary_submission_preparation_integration import (  # noqa: F401
+    CanarySubmissionPreparationIntegrationAdapter,
+    CanarySubmissionPreparationResult,
+    CanarySubmissionPreparationBoundary,
+    SUBMISSION_PREPARATION_BLOCKED,
+)
 from axiom.brain.canary_runtime_evidence import (  # noqa: F401
     CanaryRuntimeEvidenceRecord,
     CanaryRuntimeEvidenceCaptureBoundary,
@@ -340,6 +346,7 @@ class CanaryRuntimeBoundary:
         "_canary_runtime_evidence_boundary",
         "_canary_evidence_verification_integration_adapter",
         "_canary_verification_receipt_integration_adapter",
+        "_canary_submission_preparation_integration_adapter",
     )
 
     def __init__(
@@ -414,6 +421,12 @@ class CanaryRuntimeBoundary:
         ] = None,
         canary_verification_receipt_capability_boundary: Optional[
             CanaryVerificationReceiptBoundary
+        ] = None,
+        canary_submission_preparation_integration_adapter: Optional[
+            CanarySubmissionPreparationIntegrationAdapter
+        ] = None,
+        canary_submission_preparation_capability_boundary: Optional[
+            CanarySubmissionPreparationBoundary
         ] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
@@ -632,6 +645,19 @@ class CanaryRuntimeBoundary:
             )
         else:
             self._canary_verification_receipt_integration_adapter = None
+        if canary_submission_preparation_integration_adapter is not None:
+            self._canary_submission_preparation_integration_adapter = (
+                canary_submission_preparation_integration_adapter
+            )
+        elif canary_submission_preparation_capability_boundary is not None:
+            # 复用已有 CanarySubmissionPreparationBoundary（Phase 11-M）构建提交准备集成边界。
+            self._canary_submission_preparation_integration_adapter = (
+                CanarySubmissionPreparationIntegrationAdapter(
+                    canary_submission_preparation_capability_boundary=canary_submission_preparation_capability_boundary
+                )
+            )
+        else:
+            self._canary_submission_preparation_integration_adapter = None
 
     def finalize(
         self,
@@ -1898,6 +1924,34 @@ class CanaryRuntimeBoundary:
             target_identity="",
             scope="",
             receipt_status=VERIFICATION_RECEIPT_BLOCKED,
+            reason=reason,
+        )
+
+    def prepare_canary_submission_preparation(self, request: Any) -> CanarySubmissionPreparationResult:
+        """CanarySubmissionPreparationRequest -> CanarySubmissionPreparationResult（委托 CanarySubmissionPreparationIntegrationAdapter）。
+
+        Controller 不直接 import canary_submission_preparation_integration 模块（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 _canary_submission_preparation_integration_adapter → CanarySubmissionPreparationResult(BLOCK)。
+          - request 缺失 / verification_receipt 缺失 / receipt status 未就绪 /
+            preparation capability 缺失 → BLOCK。
+        """
+        if self._canary_submission_preparation_integration_adapter is None:
+            return self._canary_submission_preparation_block(
+                "canary submission preparation integration adapter unavailable"
+            )
+        return self._canary_submission_preparation_integration_adapter.prepare_submission(request)
+
+    def _canary_submission_preparation_block(
+        self, reason: str
+    ) -> CanarySubmissionPreparationResult:
+        """Fail-Closed：构造一个 BLOCK 提交准备结果合同结果。"""
+        return CanarySubmissionPreparationResult(
+            evidence_id="",
+            target_identity="",
+            scope="",
+            preparation_status=SUBMISSION_PREPARATION_BLOCKED,
             reason=reason,
         )
 

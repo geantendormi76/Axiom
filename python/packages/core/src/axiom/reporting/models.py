@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from axiom.ast.models import EndpointIR
 from axiom.brain.identity import AuthPrincipal
-from axiom.findings.models import FindingRecord
+from axiom.findings.models import FindingRecord, TraceStep
 
 
 @dataclass
@@ -32,6 +32,7 @@ class BountySubmissionPackage:
     remediation: str
     evidence_summary: str
     target_scope: str
+    trace: List[TraceStep] = field(default_factory=list)
     attacker_identity: Optional[str] = None
     victim_identity: Optional[str] = None
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
@@ -61,10 +62,16 @@ class BountySubmissionPackage:
             if finding.remediation and finding.remediation.guidance
             else "Implement strict tenant ownership and access control verification before resolving object identifiers."
         )
-        evidence_summary = (
-            f"Observed physical breach on {endpoint.endpoint_id} with verified PoC. "
-            f"Evidence references: {', '.join(finding.evidence_refs)}"
-        )
+        if finding.evidence_refs:
+            evidence_summary = (
+                f"Observed physical breach on {endpoint.endpoint_id} with verified PoC. "
+                f"Evidence references: {', '.join(finding.evidence_refs)}"
+            )
+        else:
+            evidence_summary = (
+                f"Observed physical breach on {endpoint.endpoint_id} with verified PoC. "
+                "Evidence references: (none)"
+            )
         return cls(
             title=finding.title,
             severity=finding.severity.value if finding.severity else "HIGH",
@@ -78,6 +85,7 @@ class BountySubmissionPackage:
             remediation=remediation,
             evidence_summary=evidence_summary,
             target_scope=target_scope,
+            trace=list(finding.trace),
             attacker_identity=attacker_principal.principal_id if attacker_principal else None,
             victim_identity=victim_principal.principal_id if victim_principal else None,
         )
@@ -115,6 +123,12 @@ class BountySubmissionPackage:
             "",
             "## Evidence Proof",
             self.evidence_summary,
+            "",
+            "## Program Trace",
+            "\n".join(
+                f"[{s.step_type}] {s.file_path}:{s.line} ({s.scope}) \u2014 {s.description}"
+                for s in self.trace
+            ) if self.trace else "Program Trace: (none)",
             "",
             "## Remediation Guidance",
             self.remediation,
