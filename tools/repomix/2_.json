@@ -1,0 +1,106 @@
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+
+  "input": {
+    "maxFileSize": 500000
+  },
+
+  "output": {
+    "filePath": "tmp/repomix/project-handoff.xml",
+    "filePathStyle": "target-relative",
+    "style": "xml",
+
+    "compress": true,
+
+    "headerText": "【AXIOM AI SESSION HANDOFF PACKAGE】\n\n目标：恢复工程状态，而非复制完整源码。\n优先读取 HANDOFF.md、Architecture Decisions、Contract 文档。\n源码只包含当前阶段必要模块。\n测试只保留契约结构与关键测试。",
+    
+    "fileSummary": true,
+    "directoryStructure": true,
+    "includeFullDirectoryStructure": true,
+
+    "includeEmptyDirectories": false,
+
+    "files": true,
+
+    "removeComments": false,
+    "removeEmptyLines": true,
+
+    "showLineNumbers": false,
+    "truncateBase64": true
+  },
+
+
+  "include": [
+
+    "HANDOFF.md",
+
+    "README.md",
+
+    "docs/ai/*.md",
+
+
+    "python/packages/core/src/axiom/brain/canary_runtime_boundary.py",
+    "python/packages/core/src/axiom/brain/canary_controller.py",
+
+
+    "python/packages/core/src/axiom/**/*boundary*.py",
+    "python/packages/core/src/axiom/**/*contract*.py",
+
+
+    "python/tests/test_*contract*.py",
+
+    "python/tests/**/*canary*.py",
+
+
+    "**/pyproject.toml",
+    "**/Cargo.toml",
+    "**/package.json",
+
+    "pnpm-workspace.yaml",
+    "rust-toolchain.toml"
+
+  ],
+
+
+  "ignore": {
+
+    "useGitignore": true,
+    "useDotIgnore": true,
+    "useDefaultPatterns": true,
+
+    "customPatterns": [
+
+      "tmp/**",
+      "artifacts/**",
+
+      "**/__pycache__/**",
+
+      "**/node_modules/**",
+
+      "**/dist/**",
+
+      "**/target/**",
+
+      "**/.venv/**",
+
+      "models/**",
+
+      "data/**",
+
+      "python/packages/core/src/**",
+
+      "!python/packages/core/src/axiom/brain/**"
+
+    ]
+  },
+
+
+  "security": {
+    "enableSecurityCheck": true
+  },
+
+
+  "tokenCount": {
+    "encoding": "o200k_base"
+  }
+}
