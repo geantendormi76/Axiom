@@ -8,6 +8,12 @@ from axiom.recon.download import (
     destination_path,
     safe_filename,
 )
+from axiom.recon.evidence_binding import (
+    ArtifactProvenanceBindingError,
+    PRIMARY_ARTIFACT_PROVENANCE,
+    artifact_provenance_ref,
+    bind_artifact_provenance,
+)
 from axiom.recon.risk_engine import RiskEngine
 from axiom.recon.ast_worker import run_ast_worker
 
@@ -21,4 +27,8 @@ __all__ = [
     "destination_path",
     "RiskEngine",
     "run_ast_worker",
+    "bind_artifact_provenance",
+    "artifact_provenance_ref",
+    "PRIMARY_ARTIFACT_PROVENANCE",
+    "ArtifactProvenanceBindingError",
 ]

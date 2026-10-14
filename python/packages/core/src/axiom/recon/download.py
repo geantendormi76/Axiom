@@ -15,7 +15,7 @@ import concurrent.futures
 from datetime import datetime, timezone
 import hashlib
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 import re
 from typing import Any, Callable, Iterable, List, Optional
@@ -25,6 +25,10 @@ from axiom.brain.scope import (
     OutOfScopeError,
     RoEBoundaryViolationError,
     ResearchScope,
+)
+from axiom.recon.evidence_binding import (
+    artifact_provenance_ref,
+    bind_artifact_provenance,
 )
 from axiom.tools.transport import HttpTransport
 
@@ -79,6 +83,28 @@ class DownloadRecord:
     downloaded_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
+    # Evidence Identity 链绑定结果（Recon artifact → Evidence identity）。
+    # evidence_id：复用 EvidenceRecord canonical identity 规则生成的证据身份。
+    # evidence_ref：PRIMARY_ARTIFACT_PROVENANCE 类型 EvidenceRef 的序列化底账。
+    evidence_id: str = ""
+    evidence_ref: Optional[str] = ""
+
+    def bind_evidence_identity(
+        self, run_id: str, attempt_id: int
+    ) -> "DownloadRecord":
+        """将 Recon artifact 绑定到 Evidence Identity (Fail-Closed)。
+
+        冻结数据类不可原地变异，返回绑定后的新实例：
+            evidence_id = f"ev:{run_id}:{attempt_id}:{sha256[:32]}"
+        sha256 缺失时由 binding 门面一票否决并抛出异常，绝不放行空 evidence_id。
+        """
+        evidence_id = bind_artifact_provenance(self, run_id, attempt_id)
+        ref = artifact_provenance_ref(self, run_id, attempt_id)
+        return replace(
+            self,
+            evidence_id=evidence_id,
+            evidence_ref=json.dumps(ref.to_dict(), ensure_ascii=False),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
