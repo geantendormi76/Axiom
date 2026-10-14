@@ -5,6 +5,7 @@ description = "Python AI workspace for Axiom"
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "axiom-core",
+    "tree-sitter-javascript>=0.25.0",
 ]
 
 [tool.uv]
