@@ -96,13 +96,31 @@ from axiom.brain.canary_controller import CanaryController  # noqa: E402
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
-def _receipt(receipt_status: str = VERIFICATION_RECEIPT_READY) -> Any:
+def _fresh_confirmation(confirmation_status: str = "FRESH_CONFIRMATION_READY") -> Any:
+    """Task 28：构造一个有效（或指定状态）的 FreshEvidenceConfirmation。"""
+    from axiom.brain.canary_fresh_confirmation_integration import FreshEvidenceConfirmation
+
+    return FreshEvidenceConfirmation(
+        evidence_id="canary-verification-receipt-evidence-0001",
+        target_identity="https://example.com",
+        scope="https://example.com/*",
+        confirmation_status=confirmation_status,
+        agreement="confirmed",
+        reason="fresh independent double-blind reproduction corroborates canary evidence",
+    )
+
+
+def _receipt(receipt_status: str = VERIFICATION_RECEIPT_READY, fresh_confirmation: Any = None) -> Any:
+    # 默认携带有效独立双盲复验凭证（Task 28 硬门控要求）。
+    if fresh_confirmation is None:
+        fresh_confirmation = _fresh_confirmation()
     return CanaryVerificationReceipt(
         evidence_id="canary-verification-receipt-evidence-0001",
         target_identity="https://example.com",
         scope="https://example.com/*",
         receipt_status=receipt_status,
         reason="canary verification receipt prepared",
+        fresh_confirmation=fresh_confirmation,
     )
 
 

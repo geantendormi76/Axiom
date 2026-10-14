@@ -69,6 +69,26 @@ from axiom.brain.canary_submission_preparation_integration import (
 )
 from axiom.brain.canary_controller import CanaryController
 from axiom.brain.canary_runtime_boundary import CanaryRuntimeBoundary
+from axiom.brain.canary_runtime_evidence_integration import (
+    CanaryRuntimeEvidence,
+    RUNTIME_EVIDENCE_READY,
+)
+from axiom.brain.canary_evidence_verification_integration import (
+    CanaryEvidenceVerificationBoundary,
+    CanaryEvidenceVerificationRequest,
+)
+from axiom.brain.canary_verification_receipt_integration import (
+    CanaryVerificationReceiptBoundary,
+    CanaryVerificationReceiptRequest,
+)
+from axiom.brain.canary_submission_preparation_integration import (
+    CanarySubmissionPreparationBoundary,
+    CanarySubmissionPreparationRequest,
+)
+from axiom.brain.canary_fresh_confirmation_integration import (
+    FreshEvidenceConfirmationAdapter,
+    FreshEvidenceConfirmationRequest,
+)
 from axiom.brain.canary_submission_review_handoff_integration import (
     CanarySubmissionReviewHandoffBoundary,
     CanarySubmissionReviewHandoffRequest,
@@ -102,12 +122,20 @@ def build_submission_handoff_results(
     findings: List[FindingRecord],
     target_scope: str,
     controller: Optional[CanaryController] = None,
+    fresh_results: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """为每个已确证 Finding 经生产接线构造真实 CanarySubmissionPackage 并委托人工审核交接边界。
 
-    真实对象（不伪造）：
-      - CanarySubmissionPreparationResult：由真实 Finding 的引用/证据/PoC 衍生
-        （evidence_refs[0] / endpoint_refs[0] / target_scope / root_cause），非伪造。
+    Task 28 生产接线（独立双盲复验凭证经 11-K -> 11-L -> 11-M 契约链硬门控）：
+      - 每个 CONFIRMED Finding 的真实 Canary 证据来自同一 Finding 的生产上下文
+        （evidence_refs[0] / endpoint_refs[0] / target_scope）：非伪造证据引用、
+        非从 reproduced_curl 猜测目标身份，target/scope 基于真实生产调用上下文。
+      - 11-K：CanaryEvidenceVerificationBoundary 只建验证契约（Fail-Closed）。
+      - 11-L：CanaryVerificationReceiptBoundary.create_receipt 合法生成 Receipt，
+        经合法输入路径（FreshEvidenceConfirmationRequest -> FreshEvidenceConfirmationAdapter ->
+        CanaryVerificationReceiptRequest）透传独立复验确认；禁止在调用方手动重建 Receipt。
+      - 11-M：CanarySubmissionPreparationBoundary.prepare_submission 合法生成 Preparation Result，
+        含 Task 28 独立复验硬门控：fresh 结果缺失 / 未复现 / 不变量非 vulnerable / 未就绪 → BLOCK。
       - CanarySubmissionPackage：经生产接线委托
         （Controller -> RuntimeBoundary -> Package Integration Adapter -> Package Boundary）
         由 CanarySubmissionPackageBoundary.prepare_package(preparation_result）校验生成；
@@ -115,39 +143,83 @@ def build_submission_handoff_results(
       - BountySubmissionPackage：由 Package Boundary 在同一 CanarySubmissionPackage 内封装，
         供后续报告投影复用同一实例，满足审核对象与渲染对象身份一致。
 
+    阻断不变量（Fail-Closed）：
+      - fresh 结果缺失 / FreshEvidenceConfirmation BLOCK / 11-M Preparation Result 未就绪 →
+        阻断该 Finding 草稿（不生成 READY Package、不进入交接、不回退、不伪造）。
+      - 提交包缺失/未就绪 → 阻断该 Finding 草稿。
+      - 仅对 Verdict.CONFIRMED 的 Finding 生成草稿；其余 Finding 不进入交接边界。
+
     唯一 Review Handoff 委托路径（禁止旁路直连 adapter）：
         CanaryController -> CanaryRuntimeBoundary ->
         CanarySubmissionReviewHandoffIntegrationAdapter -> CanarySubmissionReviewHandoffBoundary
 
-    仅当调用方未注入 controller 时，缺省构造一条已接好 submission package 与 review handoff
-    两条 capability boundary 的生产 Controller（复用既有边界原语，不引入第二交接路径，
-    不直接构造/调用任何 Adapter）。
+    仅当调用方未注入 controller 时，缺省构造一条已接好 11-K / 11-L / 11-M / package / review
+    handoff 五条 capability boundary 的生产 Controller（复用既有边界原语，不引入第二交接路径，
+    不直接构造/调用任何 Adapter；fresh adapter 为 Task 28 新增依赖，单独实例化）。
 
-    不变量 4：提交包缺失/未就绪 → 阻断该 Finding 草稿（不回退、不伪造）。
-    仅对 Verdict.CONFIRMED 的 Finding 生成草稿；其余 Finding 不进入交接边界。
-    不重构 CanaryController / 不引入第二交接路径 / 不伪造验证收据或证据引用。
+    fresh_results：{finding.fingerprint: FreshVerificationResult}，来自实际 verifier 输出。
+    未注入或某 Finding 缺失 → 该 Finding fresh 结果缺失 → BLOCK。
 
-    返回 {finding.fingerprint: CanarySubmissionReviewHandoffResult}。
+    不重构 CanaryController / 不引入第二交接路径 / 不伪造验证收据、证据引用或独立复验凭证。
+
+    返回 {finding.fingerprint: {preparation_result, receipt, confirmation, package, handoff}}。
     """
     if controller is None:
         controller = CanaryController(
             runtime_boundary=CanaryRuntimeBoundary(
+                canary_evidence_verification_capability_boundary=CanaryEvidenceVerificationBoundary(),
+                canary_verification_receipt_capability_boundary=CanaryVerificationReceiptBoundary(),
+                canary_submission_preparation_capability_boundary=CanarySubmissionPreparationBoundary(),
                 canary_submission_package_capability_boundary=CanarySubmissionPackageBoundary(),
                 canary_submission_review_handoff_capability_boundary=CanarySubmissionReviewHandoffBoundary(),
             )
         )
+    # Task 28：独立双盲复验确认 adapter（复用 FreshEvidenceConfirmationBoundary，Fail-Closed）。
+    fresh_adapter = FreshEvidenceConfirmationAdapter()
+    fresh_results = fresh_results or {}
     results: Dict[str, Any] = {}
     for f in findings:
         if f.verdict != Verdict.CONFIRMED:
             continue
-        # 真实上游准备契约：由真实 Finding 的引用/证据/PoC 衍生（不伪造）。
-        preparation_result = CanarySubmissionPreparationResult(
-            evidence_id=f.evidence_refs[0] if f.evidence_refs else "",
+        # 真实 Canary 证据：来自同一 Finding 的生产上下文（evidence_refs / endpoint_refs /
+        # target_scope），非伪造证据引用、非从 reproduced_curl 猜测目标身份。
+        canary_evidence = CanaryRuntimeEvidence(
+            receipt_id=f.evidence_refs[0] if f.evidence_refs else "",
+            runtime_reference=f.evidence_refs[0] if f.evidence_refs else "",
             target_identity=f.endpoint_refs[0] if f.endpoint_refs else "",
             scope=target_scope,
-            preparation_status=SUBMISSION_PREPARATION_READY,
-            reason=f.root_cause or "confirmed finding ready for submission preparation",
+            evidence_status=RUNTIME_EVIDENCE_READY,
+            reason="canary runtime evidence for confirmed finding",
         )
+        # Task 28：真实 FreshVerificationResult（来自实际 verifier 输出，按 finding fingerprint
+        # 绑定到同一 Finding 的真实 Canary 证据）。fresh 结果缺失 → FreshEvidenceConfirmation
+        # BLOCK → 11-M 硬门控 BLOCK → 该 Finding 草稿被阻断。
+        fresh_result = fresh_results.get(f.fingerprint)
+        confirmation = fresh_adapter.confirm(
+            FreshEvidenceConfirmationRequest(
+                evidence=canary_evidence,
+                fresh_result=fresh_result,
+            )
+        )
+        # 11-K：只建验证契约（Fail-Closed）。
+        evidence_result = controller.prepare_canary_evidence_verification(
+            CanaryEvidenceVerificationRequest(runtime_evidence=canary_evidence)
+        )
+        # 11-L：合法 create_receipt（经合法输入路径透传 fresh_confirmation）。
+        receipt = controller.prepare_canary_verification_receipt(
+            CanaryVerificationReceiptRequest(
+                verification_result=evidence_result,
+                fresh_confirmation=confirmation,
+            )
+        )
+        # 11-M：合法 prepare_submission（含 Task 28 独立复验硬门控）。
+        preparation_result = controller.prepare_canary_submission_preparation(
+            CanarySubmissionPreparationRequest(verification_receipt=receipt)
+        )
+        # 不变量（Task 28）：preparation 未就绪（fresh 门控 BLOCK）→ 阻断该 Finding 草稿，
+        # 不生成 READY Package、不进入交接、不回退、不伪造。
+        if getattr(preparation_result, "preparation_status", "") != SUBMISSION_PREPARATION_READY:
+            continue
         # 经生产接线委托（Controller -> RuntimeBoundary -> Package Adapter -> Package Boundary）。
         canary_pkg = controller.prepare_canary_submission_package(
             CanarySubmissionPackageRequest(preparation_result=preparation_result)
@@ -161,7 +233,14 @@ def build_submission_handoff_results(
             continue
         req = CanarySubmissionReviewHandoffRequest(submission_package=canary_pkg)
         # 经生产接线委托（Controller -> RuntimeBoundary -> Adapter -> Boundary），禁止旁路直连 adapter。
-        results[f.fingerprint] = controller.prepare_canary_submission_review_handoff(req)
+        handoff = controller.prepare_canary_submission_review_handoff(req)
+        results[f.fingerprint] = {
+            "preparation_result": preparation_result,
+            "receipt": receipt,
+            "confirmation": confirmation,
+            "package": canary_pkg,
+            "handoff": handoff,
+        }
     return results
 
 
@@ -211,6 +290,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     ledger = CoverageLedger(run_id=run_id)
     findings: List[FindingRecord] = []
+    # Task 28：捕获每个 Finding 的真实 FreshVerificationResult（来自实际 verifier 输出），
+    # 按 finding fingerprint 绑定，供生产交接接线（build_submission_handoff_results）经
+    # 11-K -> 11-L -> 11-M 契约链硬门控消费。fresh_findings 中缺失的 Finding → fresh 结果
+    # 缺失 → FreshEvidenceConfirmation BLOCK → 11-M 硬门控 BLOCK → 该 Finding 草稿被阻断。
+    fresh_findings: Dict[str, Any] = {}
     known_bounty_fps = set()
     completed_task_keys: List[str] = []
 
@@ -377,6 +461,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
                         severity=Severity.HIGH,
                         root_cause="Authentication boundary defeated by variant transformation",
                     )
+                    # Task 28：捕获真实 FreshVerificationResult（来自实际 verifier 输出），
+                    # 按 finding fingerprint 绑定，供生产交接接线经 11-K -> 11-L -> 11-M
+                    # 契约链硬门控消费。
+                    fresh_findings[task_finding.fingerprint] = v_res
                     unit.status = CoverageStatus.COVERED
 
                     bounty_res = BountyEligibilityGate.evaluate(
@@ -448,6 +536,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     submission_handoff_results = build_submission_handoff_results(
         findings=findings,
         target_scope=run.scope.target_domain,
+        fresh_results=fresh_findings,
     )
     # 3. 驱动战报只读投影原子化落盘
     run.status = RunStatus.COMPLETED

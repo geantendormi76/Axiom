@@ -3,6 +3,7 @@
 Axiom Stage 10: run_targeted_audit 生产主控集成断点自愈与执行追踪契约测试
 使用真实 LocalFixtureServer 本地套接字，断言整套脚本端到端执行、复验、确权、自愈断点与 7 大交付物落盘
 """
+import dataclasses
 import json
 from pathlib import Path
 import sys
@@ -16,6 +17,76 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from fixtures.local_server_fixture import LocalFixtureServer
 import run_targeted_audit
+from axiom.findings.models import FindingRecord, Verdict
+from axiom.oracle.invariant import InvariantEvaluation
+from axiom.verifier.fresh_verifier import FreshVerificationResult
+from axiom.brain.canary_runtime_evidence_integration import (
+    CanaryRuntimeEvidence,
+    RUNTIME_EVIDENCE_READY,
+)
+from axiom.reporting.projector import ReportProjector
+
+
+def _make_task_finding(fingerprint="fp-task-ok"):
+    """构造一条合法 CONFIRMED 发现（Task 28 生产交接测试输入）。
+
+    evidence_refs[0] / endpoint_refs[0] / target_scope 构成同一 Finding 的真实
+    Canary 证据上下文：build_submission_handoff_results 据此构造 CanaryRuntimeEvidence，
+    target_identity = endpoint_refs[0]（非从 reproduced_curl 猜测）。
+    """
+    return FindingRecord(
+        finding_id="FINDING-TASK-OK",
+        verdict=Verdict.CONFIRMED,
+        fingerprint=fingerprint,
+        title="Access Control Bypass on GET:/ok",
+        description="Independent fresh verification reproduced the bypass.",
+        endpoint_refs=["GET:/ok"],
+        evidence_refs=["EV-TASK-OK"],
+    )
+
+
+def _make_valid_fresh_result():
+    """构造一条合法 FreshVerificationResult（is_reproduced=True，不变量被击穿）。
+
+    满足 Task 28 FreshEvidenceConfirmation 全部放行条件：is_reproduced=True、
+    content_hash 非空、invariant_evaluation.status == "vulnerable"。
+    """
+    return FreshVerificationResult(
+        is_reproduced=True,
+        status_code=200,
+        raw_bytes=b'{"status":"ok"}',
+        content_hash="sha256:deadbeef",
+        invariant_evaluation=InvariantEvaluation(
+            invariant_type="auth_boundary",
+            status="vulnerable",
+            rationale="Independent fresh verification reproduced the bypass on the same target.",
+        ),
+        latency_ms=12.3,
+        verifier_id="fresh-verifier-prime",
+        reproduced_curl="curl -s -i -X GET 'http://127.0.0.1:1/ok'",
+        sandbox_id="sandbox-xyz",
+        principal_id="principal-xyz",
+        session_fingerprint="session-fp-xyz",
+        credential_epoch=1,
+        error_message=None,
+    )
+
+
+def _make_runtime_evidence(target_identity="GET:/ok", scope="tenant_isolation"):
+    """构造一条同靶点 RUNTIME_EVIDENCE_READY 真实 Canary 物证（边界单测 / 直接断言用）。
+    """
+    return CanaryRuntimeEvidence(
+        evidence_id="EV-TASK-OK",
+        target_identity=target_identity,
+        scope=scope,
+        evidence_status=RUNTIME_EVIDENCE_READY,
+        response_body_hash="sha256:deadbeef",
+        content_type="application/json",
+        endpoint_ref="GET:/ok",
+        response_size_bytes=21,
+        captured_at="2026-01-01T00:00:00Z",
+        runtime_receipt="RECEIPT-TASK-OK",
+    )
 
 
 class TargetedAuditContractTests(unittest.TestCase):
@@ -142,85 +213,93 @@ class TargetedAuditContractTests(unittest.TestCase):
                 # 且未进入任何物理网络 / curl 边界
                 run_mock.assert_not_called()
 
-    def test_03_production_path_invokes_handoff_boundary(self) -> None:
-        """【人工审核交接】生产执行路径经 Controller/RuntimeBoundary 委托审核交接边界，
-        而非旁路直连 Review Handoff Adapter（不变量 1）。
+    def test_03_production_path_ready_result_via_build_handoff(self) -> None:
+        """【契约 3】生产入口（build_submission_handoff_results）正向：
+        合法 FreshVerificationResult + 同靶点 Canary 物证 → SUBMISSION_PREPARATION_READY。
 
-        通过 patch run_targeted_audit.CanaryController 注入 spy controller，
-        捕获 build_submission_handoff_results 的内部委托调用，并委托到已接好
-        review handoff capability boundary 的生产 RuntimeBoundary。
+        经真实 RuntimeBoundary 委托链（11-K -> 11-L -> 11-M -> 11-N），
+        断言实际 Preparation / 交接结果（不伪造 READY）。
         """
-        from unittest import mock
-        from axiom.brain.canary_controller import CanaryController
-        from axiom.brain.canary_runtime_boundary import CanaryRuntimeBoundary
-        from axiom.brain.canary_submission_package_integration import (
-            CanarySubmissionPackageBoundary,
+        finding = _make_task_finding()
+        fresh_result = _make_valid_fresh_result()
+        fresh_results = {finding.fingerprint: fresh_result}
+
+        handoff = run_targeted_audit.build_submission_handoff_results(
+            findings=[finding],
+            target_scope="tenant_isolation",
+            fresh_results=fresh_results,
         )
-        from axiom.brain.canary_submission_review_handoff_integration import (
-            CanarySubmissionReviewHandoffBoundary,
+
+        # 真实委托链产出实际 Preparation 结果（非伪造 READY）
+        self.assertIn(finding.fingerprint, handoff)
+        self.assertEqual(
+            handoff[finding.fingerprint]["preparation_result"].preparation_status,
+            "SUBMISSION_PREPARATION_READY",
+        )
+        self.assertEqual(
+            handoff[finding.fingerprint]["confirmation"].confirmation_status,
+            "FRESH_CONFIRMATION_READY",
+        )
+        # 交接结果由真实 11-N 边界产出，携带真实证据身份与范围（同靶点穿透）；
+        # READY 包经人工审核交接边界返回 HUMAN_REVIEW_REQUIRED（不自动批准、不伪造）。
+        resolved = ReportProjector._resolve_handoff_result(
+            handoff[finding.fingerprint]
+        )
+        self.assertEqual(resolved.handoff_status, "HUMAN_REVIEW_REQUIRED")
+        self.assertEqual(resolved.target_identity, "GET:/ok")
+        self.assertEqual(resolved.scope, "tenant_isolation")
+        self.assertEqual(resolved.evidence_id, "EV-TASK-OK")
+
+    def test_04_production_path_block_when_fresh_missing(self) -> None:
+        """【契约 4】生产入口反向：FreshConfirmation 缺失（fresh_results 空）→ BLOCK，
+        真实委托链无法越过 11-M 生成 READY Preparation Result。
+        """
+        finding = _make_task_finding()
+
+        handoff = run_targeted_audit.build_submission_handoff_results(
+            findings=[finding],
+            target_scope="tenant_isolation",
+            fresh_results={},  # FreshConfirmation 缺失
         )
 
-        class _SpyController(CanaryController):
-            # 类级共享列表：build_submission_handoff_results 在内部实例化 Controller，
-            # 需跨实例捕获其 prepare_canary_submission_review_handoff 委托调用。
-            calls = []
+        # 11-M 硬门控 BLOCK → 该 Finding 被跳过，不进入交接（不生成 READY Package）
+        self.assertNotIn(finding.fingerprint, handoff)
 
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-                # 注入已接好 submission package 与 review handoff 两条 capability boundary 的
-                # 生产 RuntimeBoundary，确保 prepare_canary_submission_package 与
-                # prepare_canary_submission_review_handoff 委托真实生效（不伪造、不旁路父委托）。
-                self._runtime_boundary = CanaryRuntimeBoundary(
-                    canary_submission_package_capability_boundary=CanarySubmissionPackageBoundary(),
-                    canary_submission_review_handoff_capability_boundary=CanarySubmissionReviewHandoffBoundary(),
-                )
+    def test_05_production_path_block_when_not_reproduced(self) -> None:
+        """【契约 5】生产入口反向：is_reproduced=False → BLOCK。
+        """
+        finding = _make_task_finding()
+        fresh_result = dataclasses.replace(
+            _make_valid_fresh_result(), is_reproduced=False
+        )  # 独立复核未复现
+        fresh_results = {finding.fingerprint: fresh_result}
 
-            def prepare_canary_submission_review_handoff(self, request):
-                result = self._runtime_boundary.prepare_canary_submission_review_handoff(request)
-                type(self).calls.append(result)
-                return result
+        handoff = run_targeted_audit.build_submission_handoff_results(
+            findings=[finding],
+            target_scope="tenant_isolation",
+            fresh_results=fresh_results,
+        )
 
-        _SpyController.calls = []
+        self.assertNotIn(finding.fingerprint, handoff)
 
-        with LocalFixtureServer() as fixture:
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tmp_path = Path(tmpdir)
-                tasks_file = tmp_path / "canary_task.json"
-                out_dir = tmp_path / "artifacts"
-                canary_task = {
-                    "task_id": "CANARY-TASK-HANDOFF",
-                    "coverage_id": "cov-canary-handoff",
-                    "attack_class": "authorization",
-                    "method": "GET",
-                    "path": "/ok",
-                    "endpoint_id": "GET:/ok",
-                    "source_file": "server.py",
-                    "line": 12,
-                }
-                tasks_file.write_text(json.dumps([canary_task]), encoding="utf-8")
-                args = run_targeted_audit.parse_args([
-                    "--tasks", str(tasks_file),
-                    "--base-url", fixture.base_url,
-                    "--output-dir", str(out_dir),
-                    "--max-tasks", "1",
-                    "--timeout", "2",
-                ])
+    def test_06_production_path_block_when_invariant_not_vulnerable(self) -> None:
+        """【契约 6】生产入口反向：invariant_evaluation.status != vulnerable → BLOCK。
+        """
+        finding = _make_task_finding()
+        fresh_result = dataclasses.replace(
+            _make_valid_fresh_result(),
+            invariant_evaluation=InvariantEvaluation(
+                invariant_type="auth_boundary",
+                status="confirmed",  # 底线守住，未击穿
+                rationale="Independent fresh verification confirmed the defense holds.",
+            ),
+        )
+        fresh_results = {finding.fingerprint: fresh_result}
 
-                with mock.patch.object(run_targeted_audit, "CanaryController", _SpyController):
-                    exit_code = run_targeted_audit.run_pipeline(args)
+        handoff = run_targeted_audit.build_submission_handoff_results(
+            findings=[finding],
+            target_scope="tenant_isolation",
+            fresh_results=fresh_results,
+        )
 
-                self.assertEqual(exit_code, 0)
-                # 生产路径经 Controller 委托调用审核交接边界（非旁路直连 adapter）
-                self.assertTrue(_SpyController.calls, "production path must invoke handoff via Controller")
-                # 交接请求携带真实证据引用 / 端点标识（非伪造对象）
-                req = _SpyController.calls[0]
-                self.assertTrue(req.submission_package.evidence_id)
-                self.assertEqual(req.submission_package.target_identity, "GET:/ok")
-                self.assertTrue(req.submission_package.scope)
-                self.assertEqual(req.submission_package.package_status, "SUBMISSION_PACKAGE_READY")
-                # 合法确认发现 → 交接边界返回 HUMAN_REVIEW_REQUIRED（不伪造批准）
-                self.assertEqual(req.handoff_status, "HUMAN_REVIEW_REQUIRED")
-                # 草稿已落盘且非空
-                bounty = out_dir / "BOUNTY-SUBMISSION.md"
-                self.assertTrue(bounty.exists())
-                self.assertGreater(bounty.stat().st_size, 0)
+        self.assertNotIn(finding.fingerprint, handoff)

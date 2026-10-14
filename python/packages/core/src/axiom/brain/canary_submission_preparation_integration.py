@@ -41,6 +41,9 @@ from axiom.brain.canary_verification_receipt_integration import (  # noqa: F401
     VERIFICATION_RECEIPT_READY,
     CanaryVerificationReceipt,
 )
+from axiom.brain.canary_fresh_confirmation_integration import (  # noqa: F401
+    FRESH_CONFIRMATION_READY,
+)
 
 # 提交准备就绪状态常量。
 SUBMISSION_PREPARATION_READY = "SUBMISSION_PREPARATION_READY"
@@ -53,6 +56,8 @@ SUBMISSION_PREPARATION_BLOCKED = "BLOCK"
 _MISSING_REQUEST_REASON = "missing canary submission preparation request"
 _MISSING_RECEIPT_REASON = "missing canary verification receipt"
 _NOT_READY_REASON = "canary verification receipt not ready"
+_MISSING_FRESH_REASON = "missing fresh independent verification confirmation"
+_NOT_FRESH_READY_REASON = "fresh independent verification confirmation not ready"
 _UNAVAILABLE_REASON = "canary submission preparation capability unavailable"
 
 # 哨兵：区分「无参构造（缺省复用 CanarySubmissionPreparationBoundary）」与「显式 None（禁用 → BLOCK）」。
@@ -109,6 +114,14 @@ class CanarySubmissionPreparationBoundary:
         # B. receipt status not ready → BLOCK。
         if getattr(receipt, "receipt_status", "") != VERIFICATION_RECEIPT_READY:
             return self._block(f"{_NOT_READY_REASON}: {getattr(receipt, 'receipt_status', '')}")
+        # B1. Task 28 硬门控：独立双盲复验凭证缺失 → BLOCK（默认 Fail-Closed，
+        #     旧调用方缺少该凭证时不得因向后兼容而放行）。
+        fresh_confirmation = getattr(receipt, "fresh_confirmation", None)
+        if fresh_confirmation is None:
+            return self._block(_MISSING_FRESH_REASON)
+        # B2. Task 28 硬门控：独立双盲复验凭证未就绪 → BLOCK。
+        if getattr(fresh_confirmation, "confirmation_status", "") != FRESH_CONFIRMATION_READY:
+            return self._block(f"{_NOT_FRESH_READY_REASON}: {getattr(fresh_confirmation, 'confirmation_status', '')}")
         # C. ALLOW：只建准备契约（透传 receipt 字段，不修改、不进入真实 submission、
         #    不生成 Finding、不提交 bounty）。
         return CanarySubmissionPreparationResult(
