@@ -400,7 +400,13 @@ class ReportProjector:
             # standalone 路径（无 handoff 结果）才独立构造报告（向后兼容既有投影契约）。
             if self._production_audit_mode:
                 audited_package = getattr(
-                    getattr(handoff, "submission_package", None), "package", None
+                    getattr(
+                        self._resolve_handoff_result(handoff),
+                        "submission_package",
+                        None,
+                    ),
+                    "package",
+                    None,
                 )
                 if audited_package is None or not callable(
                     getattr(audited_package, "render_markdown", None)
@@ -448,6 +454,30 @@ class ReportProjector:
           - 提供交接结果 → 仅 HUMAN_REVIEW_REQUIRED 放行；BLOCK 阻断。
         不把 HUMAN_REVIEW_REQUIRED 转换成任何虚构批准状态。
         """
+    @staticmethod
+    def _resolve_handoff_result(handoff: Any) -> Any:
+        """从生产交接结果中解析出 CanarySubmissionReviewHandoffResult。
+
+        兼容两种返回结构：
+        - 旧结构（Task 27 投影契约）：`{fp: CanarySubmissionReviewHandoffResult}`。
+        - 新结构（Task 28 全链）：`{fp: {"handoff": CanarySubmissionReviewHandoffResult, ...}}`。
+        """
+        if isinstance(handoff, dict) and "handoff" in handoff:
+            return handoff["handoff"]
+        return handoff
+
+    def _submission_cleared(self, handoff: Optional[Any]) -> bool:
+        """判断某 Finding 的赏金提交草稿是否被人工审核交接边界放行。
+
+        - 生产审核模式（`_production_audit_mode`）：
+          - 未提供交接结果 → 未放行（生产审核模式下缺失交接 = 未通过人工审核）。
+          - 提供交接结果 → 仅 HUMAN_REVIEW_REQUIRED 放行；BLOCK 阻断。
+        - standalone 模式（向后兼容既有投影契约）：
+          - 未提供交接结果 → 放行。
+          - 提供交接结果 → 仅 HUMAN_REVIEW_REQUIRED 放行；BLOCK 阻断。
+        不把 HUMAN_REVIEW_REQUIRED 转换成任何虚构批准状态。
+        """
+        handoff = self._resolve_handoff_result(handoff)
         if handoff is None:
             # standalone 模式向后兼容放行；生产审核模式下缺失交接 = 未放行。
             return not self._production_audit_mode
