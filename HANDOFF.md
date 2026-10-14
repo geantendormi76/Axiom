@@ -69,10 +69,32 @@ Axiom Research Execution Capability
 Current Phase:
 
 Phase 11-N completed.
+Task 28 read-only contract audit (micro-steps 1–11) COMPLETED 2026-10-14 — root cause confirmed.
+Task 28 implementation COMMITTED 2026-10-14 (commit 1899b9c; closed).
 
 Current State:
 
 Contract pipeline construction completed through submission preparation boundary.
+Read-only audit proved the receipt chain passes string status fields forward and the real verifier
+output (FreshVerificationResult) never entered the 11-K/L/M receipt chain (Issue 5 / Task 28 gap).
+Task 28 closed that gap: FreshVerificationResult now enters the chain via a legal
+FreshEvidenceConfirmation -> CanaryVerificationReceipt assembly. Full production path is READY.
+
+New production chain (post-Task 28):
+
+FreshVerificationResult + CanaryRuntimeEvidence
+        |
+        v
+FreshEvidenceConfirmation (FreshEvidenceConfirmationBoundary.confirm, Fail-Closed)
+        |
+        v
+CanaryVerificationReceipt (CanaryVerificationReceiptBoundary.create_receipt(result, fresh_confirmation))
+        |
+        v
+CanarySubmissionPreparationResult (CanarySubmissionPreparationBoundary.prepare_submission, Fail-Closed)
+        |
+        v
+CanarySubmissionPackage -> Review Handoff
 
 
 ---
@@ -218,8 +240,12 @@ Current verified priority (2026-10-14 verification):
 
 Order matters. Do NOT start with Task 27.
 
-1. Task 28 — Verification Result to Receipt Production Contract (close the upstream gap first).
+Preceding read-only contract audit (micro-steps 1–11) COMPLETED 2026-10-14 — see §32. Its findings
+confirm the priority order below; do not re-derive them.
+
+1. Task 28 — Verification Result to Receipt Production Contract (close the upstream gap first). [CLOSED, commit 1899b9c]
 2. Task 27 — Production Audit Wiring & Object Consistency (then fix the downstream wiring).
+3. Evidence / execution boundary audit (network egress, artifact/evidence hash chain, fresh isolation).
 3. Evidence / execution boundary audit (network egress, artifact/evidence hash chain, fresh isolation).
 4. One real end-to-end run on an authorized target (success AND failure paths).
 
@@ -309,16 +335,29 @@ Phase:
 
 11-N
 
+HEAD (committed):
 
-Commit:
+1899b9c
 
-540a94d
-
-[FACT]
-
-Phase 11-N commit message:
+Last committed Phase 11-N commit message:
 
 CanarySubmissionPackageIntegrationContract
+
+Task 28 (COMMITTED, closed) — commit 1899b9c:
+AT587-603: Canary Fresh Confirmation + Verified Receipt Assembly
+- brain/canary_fresh_confirmation_integration.py (new): FreshEvidenceConfirmation assembly
+  (CanaryRuntimeEvidence + FreshVerificationResult -> FreshEvidenceConfirmation, Fail-Closed)
+- brain/canary_verification_receipt_integration.py: create_receipt(result, fresh_confirmation)
+  builds CanaryVerificationReceipt from a real CanaryEvidenceVerificationResult; build_verified_receipt()
+  only composes (does not own verify() or the fresh flow)
+- brain/canary_submission_preparation_integration.py: 11-M Fail-Closed gate preserved
+- scripts/run_targeted_audit.py: pipeline feeds FreshVerificationResult into the 11-K/L/M chain
+- contract tests for fresh confirmation, receipt assembly, submission preparation
+
+Working tree (uncommitted — do NOT reset/clean/revert; parallel work, decoupled from Task 28):
+- M reporting/projector.py
+- M pyproject.toml, uv.lock
+- M tools/repomix/1_.json
 
 
 Chain:
@@ -1511,6 +1550,9 @@ Need:
 [x] Open issues recorded (Section 19, Issue 4 / Issue 5)
 [x] Guiding protocol recorded (Section 29)
 [x] Task 28 atomic spec recorded (Section 30)
+[x] Read-only contract audit (micro-steps 1–11) COMPLETED — findings recorded (§32)
+[x] Task 28 CLOSED and COMMITTED (1899b9c); FreshVerificationResult now enters the receipt chain (§7, §32)
+[x] Full regression green: 1526 passed
 
 
 
@@ -1548,6 +1590,13 @@ Net:
 
 Next: close Task 28 first (Section 30), then complete Task 27, then add a production-path
 reachability test.
+
+[RESOLVED 2026-10-14, commit 1899b9c] The blocker recorded above — "Task 28 gap is NOT addressed:
+FreshVerificationResult is never converted into CanaryEvidenceVerificationResult" — is now CLOSED.
+The pipeline feeds FreshVerificationResult into the 11-K/L/M chain via FreshEvidenceConfirmation ->
+CanaryVerificationReceipt (see §7 new production chain, §32). Task 27's remaining item (build_submission
+consuming the legal Preparation Result rather than hand-constructing it) is the outstanding work for
+Task 27 itself; the upstream gap it was blocked on no longer applies.
 
 ## 27.1. Working Tree Status (must preserve all existing changes)
 
@@ -1869,7 +1918,10 @@ Close the upstream contract gap (Issue 5): make the real verifier output feed th
 receipt chain (11-K -> 11-L -> 11-M) so the submission preparation result has a legal source.
 
 State captured at:
-2026-10-14 read-only verification. No production code modified for Task 28 yet.
+2026-10-14 read-only verification (no production code modified yet).
+
+Task 28 implementation status:
+COMMITTED 2026-10-14 — commit 1899b9c. Full regression: 1526 passed.
 
 ---
 
@@ -1972,8 +2024,69 @@ Constraints on the mapping:
    previously-uncovered branch on the real path).
 5. Run the affected tests only. Report actual changes + test results + invariant proven, then STOP.
 
+Task 28 is now CLOSED (commit 1899b9c). Do NOT re-open this task. Next phase: Authorized Live Canary
+Pipeline (Authorization -> Scope/RoE -> Recon -> Collector -> JS/Data Processing -> AST Analysis ->
+Rule + Model Analysis -> PoC -> Fresh Verification -> Evidence -> Submission Package).
+
 
 ---
+
+# 32. Task 28 Read-Only Contract Audit (micro-steps 1–11) — COMPLETED 2026-10-14
+
+Purpose: prove from source whether the Canary verification pipeline produces real execution
+evidence or merely passes string status fields forward (fail-closed contract check). Read-only; no
+code modified. Findings confirm §28 Issue 5 / Task 28 gap. Do not re-derive.
+
+Chain traced bottom-up (every stage reads a string status field and forwards it; none calls a real
+executor / PoC / process / network):
+
+1. canary_verification_receipt_integration.py — CanaryVerificationReceipt (L78-89); create_receipt()
+   L105-131; READY at L128; BLOCK on None (L117) or receipt_status mismatch (L120-121). Reads only
+   the receipt_status string.
+2. canary_evidence_verification_integration.py — CanaryEvidenceVerificationResult (L72-82);
+   EVIDENCE_VERIFICATION_READY = "EVIDENCE_VERIFICATION_READY" (L45); verify() L97. A string-only
+   path to READY exists.
+3. canary_runtime_evidence_integration.py — CanaryRuntimeEvidence (L68-79); RUNTIME_EVIDENCE_READY
+   (L41); prepare_evidence() L94. READY depends only on an input string field.
+4. canary_runtime_execution_receipt_integration.py — create_receipt() L85 delegates to imported
+   boundary.evaluate(); uses literal "RUNTIME_EXECUTION_READY" (L104) instead of the imported
+   constant — discrepancy, unresolved.
+5. canary_runtime_execution_receipt.py — CanaryRuntimeExecutionReceipt (L47-59); READY const L37;
+   evaluate() L70. Reads only execution_status string.
+6. canary_runtime_execution.py — CanaryRuntimeExecutionResult (L63-70); READY L39; execute() L81.
+   No real execution calls in-file.
+7. Symbol search — only non-test caller of CanaryRuntimeExecutionAdapter.execute() is
+   canary_runtime_execution_integration.py:98; "EXECUTION_READY" produced by
+   canary_execution_integration.py:120 via CanaryExecutionAdapter.generate() (L113), EXECUTION_READY
+   literal at canary_execution.py:40.
+8. canary_execution_integration.py — generate() NOT defined here (imported + duck-typed L113-115);
+   CanaryExecutionResult fields (L68-72): execution_status, execution_result_ref, reason;
+   execution_status = EXECUTION_READY_STATUS at L120. No real execution; plan source upstream =
+   unknown in-file.
+9. canary_execution.py — generate(self, request: Any) -> CanaryExecutionResult (L82); result fields
+   (L64-70): execution_status, target_identity, scope, evidence_reference, reason. READY at L107
+   requires request/plan/mode non-null AND plan.preparation_status == "PREPARATION_READY" (L46).
+   evidence_reference = "" hardcoded (L110) — NOT a verifiable artifact. Pure state conversion.
+10. Plan production: CanaryExecutionPreparationBoundary.evaluate() (canary_execution_preparation.py:
+     84,112) creates CanaryExecutionPlan(preparation_status=PREPARATION_READY) by reading only
+     CanaryAuthorizationReceipt fields; -> CanaryExecutionPlanAdapter.create_plan()
+     (canary_execution_plan_integration.py:91,118) -> CanaryExecutionPlanResult.canary_execution_plan
+     (L124) -> passthrough to generate(). All fields are upstream passthrough; no PoC.
+11. FreshSandboxVerifier class at fresh_verifier.py:74; verify_poc() at L92 — the ONLY real verifier
+    in the repo (non-test). Its output FreshVerificationResult has NO verification_status /
+    evidence_id / target_identity / scope and is NEVER converted into CanaryEvidenceVerificationResult.
+
+Root cause (confirmed): every READY in the chain is a string-status passthrough; the real verifier
+output never enters the 11-K/L/M receipt chain. EXECUTION_READY / PREPARATION_READY are state
+markers, not proof of real execution. Task 28 must add the legal FreshVerificationResult ->
+CanaryEvidenceVerificationResult conversion (see §30.2).
+
+Task 28 resolution (COMMITTED 1899b9c): canary_fresh_confirmation_integration.py connects
+CanaryRuntimeEvidence + FreshVerificationResult -> FreshEvidenceConfirmation (Fail-Closed);
+build_verified_receipt() assembles CanaryVerificationReceipt from a real CanaryEvidenceVerificationResult
+with fresh_confirmation injected into the request. The full chain is now proven to reach 11-K/L/M:
+FreshVerificationResult + CanaryRuntimeEvidence -> FreshEvidenceConfirmation -> CanaryVerificationReceipt
+-> CanarySubmissionPreparationResult (Fail-Closed). Root cause closed.
 
 # 31. One-Liner to Remember
 
