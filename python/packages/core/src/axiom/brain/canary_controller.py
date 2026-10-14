@@ -29,7 +29,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional, Set, Union
 
-from axiom.brain.canary_audit_adapter import CanaryAuditAdapter, GateAuditEvent
+from axiom.brain.canary_audit_adapter import (
+    CanaryAuditAdapter,
+    GateAuditEvent,
+    GATE_NAME_TO_FACTOR,
+)
 from axiom.brain.canary_runtime_boundary import CanaryRuntimeBoundary
 
 
@@ -135,6 +139,7 @@ class CanaryController:
         "last_outcome",
         "_audit_adapter",
         "audit_events",
+        "overall_audit_event",
         "_runtime_boundary",
     )
 
@@ -153,6 +158,8 @@ class CanaryController:
         # Audit Decision Adapter：每次 gate 决策产生结构化 Audit Decision Record。
         self._audit_adapter: CanaryAuditAdapter = CanaryAuditAdapter()
         self.audit_events: list[GateAuditEvent] = []
+        # 整体审计决策（四因子齐全时生成）；区别于单个门禁的局部决策（audit_events）。
+        self.overall_audit_event: Optional[GateAuditEvent] = None
         # Evidence Runtime Boundary：terminal state -> Evidence Finalizer -> Binding -> Store。
         # Controller 仅委托（不直接依赖 reporting / runner / network）。
         self._runtime_boundary: CanaryRuntimeBoundary = (
@@ -222,7 +229,10 @@ class CanaryController:
         """
         # 单次 Gate Chain 调度的审计事件轨迹（Fail-Closed 语义）。
         self.audit_events = []
+        self.overall_audit_event = None
         evaluated: list[str] = []
+        # 四个基础 Gate 的真实结果（gate_name 对应因子 -> passed 布尔）。
+        base_factors: dict[str, bool] = {}
         for name in GATE_ORDER:
             decision = resolve(name)
             if decision is _UNWIRED_GATE:
@@ -238,6 +248,10 @@ class CanaryController:
             evaluated.append(name)
             # 每次 gate 决策 -> 结构化 Audit Decision Record（GateDecision -> Audit Adapter -> Event）。
             self.audit_events.append(self._audit_adapter.record(decision))
+            # 收集四个基础 Gate 的真实结果（用于整体审计决策）。
+            factor_key = GATE_NAME_TO_FACTOR.get(name)
+            if factor_key is not None:
+                base_factors[factor_key] = bool(getattr(decision, "passed", False))
             if not decision.passed:
                 outcome = GateOutcome(
                     verdict="BLOCK",
@@ -246,6 +260,10 @@ class CanaryController:
                 )
                 self._record(outcome)
                 return outcome
+        # 全部 Gate 通过：四个基础因子真实结果齐备 -> 生成整体审计决策。
+        # 若因失败/未接线提前返回，则不生成整体决策（不伪造尚未执行的结果，不用 True 填充缺失因子）。
+        if set(base_factors.keys()) == set(GATE_NAME_TO_FACTOR.values()):
+            self.overall_audit_event = self._audit_adapter.record_overall_decision(base_factors)
         outcome = GateOutcome(verdict="ALLOW", gates_evaluated=tuple(evaluated))
         self._record(outcome)
         return outcome
@@ -944,6 +962,22 @@ class CanaryController:
         不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
         """
         return self._runtime_boundary.prepare_canary_submission_package(request)
+
+    def prepare_canary_submission_review_handoff(self, request: Any) -> Any:
+        """canary 审核交接集成边界：CanarySubmissionPackage → 人工审核交接结果
+        （CanarySubmissionReviewHandoffIntegrationAdapter.review_handoff 契约，委托 RuntimeBoundary）。
+
+        本阶段只建立 Review Handoff Contract：把既有 CanarySubmissionPackage 接入人工审核交接边界，
+        只生成 CanarySubmissionReviewHandoffResult（HUMAN_REVIEW_REQUIRED / BLOCK），
+        不实现真实审核平台、自动批准或外部赏金提交。
+        Controller -> RuntimeBoundary -> CanarySubmissionReviewHandoffIntegrationAdapter ->
+        CanarySubmissionReviewHandoffBoundary
+        （Controller 不直接 import canary_submission_review_handoff_integration 模块，避免反向/旁路依赖；
+        不直接调用 review handoff integration adapter；不既接 PromotionGate / IndependentVerifier 原语；
+        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不写入 EvidenceStore；
+        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem；不触网）。
+        """
+        return self._runtime_boundary.prepare_canary_submission_review_handoff(request)
 
     # --------------------------------------------------------------
     # 辅助

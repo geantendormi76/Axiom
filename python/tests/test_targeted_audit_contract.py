@@ -141,3 +141,86 @@ class TargetedAuditContractTests(unittest.TestCase):
                 http_mock.assert_not_called()
                 # 且未进入任何物理网络 / curl 边界
                 run_mock.assert_not_called()
+
+    def test_03_production_path_invokes_handoff_boundary(self) -> None:
+        """【人工审核交接】生产执行路径经 Controller/RuntimeBoundary 委托审核交接边界，
+        而非旁路直连 Review Handoff Adapter（不变量 1）。
+
+        通过 patch run_targeted_audit.CanaryController 注入 spy controller，
+        捕获 build_submission_handoff_results 的内部委托调用，并委托到已接好
+        review handoff capability boundary 的生产 RuntimeBoundary。
+        """
+        from unittest import mock
+        from axiom.brain.canary_controller import CanaryController
+        from axiom.brain.canary_runtime_boundary import CanaryRuntimeBoundary
+        from axiom.brain.canary_submission_package_integration import (
+            CanarySubmissionPackageBoundary,
+        )
+        from axiom.brain.canary_submission_review_handoff_integration import (
+            CanarySubmissionReviewHandoffBoundary,
+        )
+
+        class _SpyController(CanaryController):
+            # 类级共享列表：build_submission_handoff_results 在内部实例化 Controller，
+            # 需跨实例捕获其 prepare_canary_submission_review_handoff 委托调用。
+            calls = []
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                # 注入已接好 submission package 与 review handoff 两条 capability boundary 的
+                # 生产 RuntimeBoundary，确保 prepare_canary_submission_package 与
+                # prepare_canary_submission_review_handoff 委托真实生效（不伪造、不旁路父委托）。
+                self._runtime_boundary = CanaryRuntimeBoundary(
+                    canary_submission_package_capability_boundary=CanarySubmissionPackageBoundary(),
+                    canary_submission_review_handoff_capability_boundary=CanarySubmissionReviewHandoffBoundary(),
+                )
+
+            def prepare_canary_submission_review_handoff(self, request):
+                result = self._runtime_boundary.prepare_canary_submission_review_handoff(request)
+                type(self).calls.append(result)
+                return result
+
+        _SpyController.calls = []
+
+        with LocalFixtureServer() as fixture:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                tasks_file = tmp_path / "canary_task.json"
+                out_dir = tmp_path / "artifacts"
+                canary_task = {
+                    "task_id": "CANARY-TASK-HANDOFF",
+                    "coverage_id": "cov-canary-handoff",
+                    "attack_class": "authorization",
+                    "method": "GET",
+                    "path": "/ok",
+                    "endpoint_id": "GET:/ok",
+                    "source_file": "server.py",
+                    "line": 12,
+                }
+                tasks_file.write_text(json.dumps([canary_task]), encoding="utf-8")
+                args = run_targeted_audit.parse_args([
+                    "--tasks", str(tasks_file),
+                    "--base-url", fixture.base_url,
+                    "--output-dir", str(out_dir),
+                    "--max-tasks", "1",
+                    "--timeout", "2",
+                ])
+
+                with mock.patch.object(run_targeted_audit, "CanaryController", _SpyController):
+                    exit_code = run_targeted_audit.run_pipeline(args)
+
+                self.assertEqual(exit_code, 0)
+                # 生产路径经 Controller 委托调用审核交接边界（非旁路直连 adapter）
+                self.assertTrue(_SpyController.calls, "production path must invoke handoff via Controller")
+                # 交接请求携带真实证据引用 / 端点标识（非伪造对象）
+                req = _SpyController.calls[0]
+                self.assertTrue(req.submission_package.evidence_id)
+                self.assertEqual(req.submission_package.target_identity, "GET:/ok")
+                self.assertTrue(req.submission_package.scope)
+                self.assertEqual(req.submission_package.package_status, "SUBMISSION_PACKAGE_READY")
+                # 合法确认发现 → 交接边界返回 HUMAN_REVIEW_REQUIRED（不伪造批准）
+                self.assertEqual(req.handoff_status, "HUMAN_REVIEW_REQUIRED")
+                # 草稿已落盘且非空
+                bounty = out_dir / "BOUNTY-SUBMISSION.md"
+                self.assertTrue(bounty.exists())
+                self.assertGreater(bounty.stat().st_size, 0)

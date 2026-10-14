@@ -7,7 +7,7 @@ Axiom 权威战报投影生成器 (Authoritative Report Projector)
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from axiom.ast.models import EndpointIR
 from axiom.findings.models import FindingRecord, FindingSchemaValidator, Severity, Verdict
@@ -30,10 +30,18 @@ class ReportProjector:
         run: ResearchRun,
         ledger: CoverageLedger,
         findings: List[FindingRecord],
+        submission_handoff_results: Optional[Dict[str, Any]] = None,
     ):
         self.run = run
         self.ledger = ledger
         self.findings = findings
+        # 人工审核交接边界控制结果（可选）：{finding.fingerprint: CanarySubmissionReviewHandoffResult}。
+        # 未提供时（standalone projector）默认放行所有已确证 Finding（向后兼容既有投影契约）。
+        self.submission_handoff_results = submission_handoff_results or {}
+        # 生产审核模式标识：传入 handoff 结果（字典，含/不含条目）即属生产审核路径；
+        # None（standalone projector）才保留独立报告构造行为（向后兼容既有投影契约）。
+        # 不得仅凭报告包为 None 就判断允许回退——回退仅限 standalone 路径。
+        self._production_audit_mode = submission_handoff_results is not None
         # 预先执行严格 Schema 结构审计，确保输入事实 100% 合规
         for f in self.findings:
             FindingSchemaValidator.assert_valid(f.to_dict())
@@ -372,30 +380,86 @@ class ReportProjector:
             ]
             return "\n".join(lines)
 
+        cleared_count = self._cleared_submission_count(confirmed)
         dossier_sections = [
             f"# Bug Bounty Submission Dossier: {self.run.target_root}",
-            f"> Authorized Engagement Run: `{self.run.run_id}` | Confirmed Findings: `{len(confirmed)}`",
+            f"> Authorized Engagement Run: `{self.run.run_id}` | Confirmed Findings: `{len(confirmed)}` | Cleared for Submission Draft: `{cleared_count}`",
             "",
             "---",
         ]
 
         for idx, f in enumerate(confirmed, 1):
-            ep_str = f.endpoint_refs[0] if f.endpoint_refs else f"{self.run.target_root}/api"
-            parts = ep_str.split(":", 1)
-            method = parts[0] if len(parts) == 2 else "GET"
-            path = parts[1] if len(parts) == 2 else ep_str
-            dummy_ep = EndpointIR(method=method, path=path, endpoint_id=ep_str)
-
-            pkg = BountySubmissionPackage.compose_from_finding(
-                finding=f,
-                endpoint=dummy_ep,
-                target_scope=self.run.scope.target_domain,
-            )
+            # 每个 Finding 独立映射一个 BountySubmissionPackage（真实报告对象）。
+            # 人工审核交接边界控制：BLOCK 的提交包不得生成或放行草稿；
+            # HUMAN_REVIEW_REQUIRED 的提交包生成待审核草稿（不视为已批准）。
+            handoff = self.submission_handoff_results.get(f.fingerprint)
+            if not self._submission_cleared(handoff):
+                continue
+            # 不变量 3 & 4：生产审核必须复用"被审核的同一" BountySubmissionPackage 实例
+            # （身份一致，非仅内容相等）；报告包缺失/无效 → 阻断该 Finding 草稿。
+            # standalone 路径（无 handoff 结果）才独立构造报告（向后兼容既有投影契约）。
+            if self._production_audit_mode:
+                audited_package = getattr(
+                    getattr(handoff, "submission_package", None), "package", None
+                )
+                if audited_package is None or not callable(
+                    getattr(audited_package, "render_markdown", None)
+                ):
+                    # 报告包缺失/无效 → 阻断该 Finding 草稿（不回退、不伪造）。
+                    continue
+                pkg = audited_package
+            else:
+                ep_str = f.endpoint_refs[0] if f.endpoint_refs else f"{self.run.target_root}/api"
+                parts = ep_str.split(":", 1)
+                method = parts[0] if len(parts) == 2 else "GET"
+                path = parts[1] if len(parts) == 2 else ep_str
+                dummy_ep = EndpointIR(method=method, path=path, endpoint_id=ep_str)
+                pkg = BountySubmissionPackage.compose_from_finding(
+                    finding=f,
+                    endpoint=dummy_ep,
+                    target_scope=self.run.scope.target_domain,
+                )
             dossier_sections.append(f"## Finding #{idx}: {f.title}\n")
             dossier_sections.append(pkg.render_markdown())
             dossier_sections.append("\n---\n")
 
+        if cleared_count == 0:
+            # 所有已确证发现均被人工审核交接边界阻断：不生成或放行任何草稿。
+            dossier_sections.extend(
+                [
+                    "",
+                    "## Submission Status",
+                    "Confirmed findings exist but none are cleared for a bounty submission "
+                    "draft: all were blocked by the human-review handoff boundary (BLOCK). "
+                    "No draft has been generated or released.",
+                ]
+            )
+
         return "\n".join(dossier_sections)
+
+    def _submission_cleared(self, handoff: Optional[Any]) -> bool:
+        """判断某 Finding 的赏金提交草稿是否被人工审核交接边界放行。
+
+        - 生产审核模式（`_production_audit_mode`）：
+          - 未提供交接结果 → 未放行（生产审核模式下缺失交接 = 未通过人工审核）。
+          - 提供交接结果 → 仅 HUMAN_REVIEW_REQUIRED 放行；BLOCK 阻断。
+        - standalone 模式（向后兼容既有投影契约）：
+          - 未提供交接结果 → 放行。
+          - 提供交接结果 → 仅 HUMAN_REVIEW_REQUIRED 放行；BLOCK 阻断。
+        不把 HUMAN_REVIEW_REQUIRED 转换成任何虚构批准状态。
+        """
+        if handoff is None:
+            # standalone 模式向后兼容放行；生产审核模式下缺失交接 = 未放行。
+            return not self._production_audit_mode
+        return getattr(handoff, "handoff_status", None) == "HUMAN_REVIEW_REQUIRED"
+
+    def _cleared_submission_count(self, confirmed: List[FindingRecord]) -> int:
+        """统计被人工审核交接边界放行的已确证发现数。"""
+        return sum(
+            1
+            for f in confirmed
+            if self._submission_cleared(self.submission_handoff_results.get(f.fingerprint))
+        )
 
     def project_all(self, output_dir: Path | str) -> Dict[str, Path]:
         """

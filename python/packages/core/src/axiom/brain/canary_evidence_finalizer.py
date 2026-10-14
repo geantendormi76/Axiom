@@ -181,8 +181,16 @@ class EvidenceFinalizer:
     # ------------------------------------------------------------------
     @staticmethod
     def _digest_audit_events(events: Sequence[GateAuditEvent]) -> str:
-        """对规范化 gate_name:decision 序列计算不可变 SHA-256 digest（纯计算，无 I/O）。"""
-        lines = [f"{getattr(e, 'gate_name', '')}:{getattr(e, 'decision', '')}" for e in events]
+        """对规范化 gate_name:decision:invariant_checksum 序列计算不可变 SHA-256 digest（纯计算，无 I/O）。
+
+        并入 invariant_checksum：审计决策记录的四因子校验值纳入审计指纹，
+        经 EvidenceBindingStore Append-only 持久化（复用既有审计持久化机制）。
+        """
+        lines = [
+            f"{getattr(e, 'gate_name', '')}:{getattr(e, 'decision', '')}:"
+            f"{getattr(e, 'invariant_checksum', '')}"
+            for e in events
+        ]
         payload = "\n".join(lines).encode("utf-8")
         return hashlib.sha256(payload).hexdigest()
 

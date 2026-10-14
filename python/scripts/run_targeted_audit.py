@@ -48,6 +48,7 @@ from axiom.oracle.denial import (
     DeterministicDenialClassifier,
 )
 from axiom.reporting.models import (
+    BountySubmissionPackage,
     CoverageLedger,
     CoverageStatus,
     CoverageUnit,
@@ -55,6 +56,23 @@ from axiom.reporting.models import (
     RunStatus,
 )
 from axiom.reporting.projector import ReportProjector
+from axiom.brain.canary_submission_package_integration import (
+    CanarySubmissionPackage,
+    CanarySubmissionPackageBoundary,
+    CanarySubmissionPackageRequest,
+    SUBMISSION_PACKAGE_READY_STATUS,
+)
+# 注：BountySubmissionPackage 现由 Package Boundary 在 prepare_package 内封装，脚本不再直接引用。
+from axiom.brain.canary_submission_preparation_integration import (
+    CanarySubmissionPreparationResult,
+    SUBMISSION_PREPARATION_READY,
+)
+from axiom.brain.canary_controller import CanaryController
+from axiom.brain.canary_runtime_boundary import CanaryRuntimeBoundary
+from axiom.brain.canary_submission_review_handoff_integration import (
+    CanarySubmissionReviewHandoffBoundary,
+    CanarySubmissionReviewHandoffRequest,
+)
 from axiom.tools.transport import HttpTransport
 from axiom.verifier.fresh_verifier import (
     FreshSandboxVerifier,
@@ -78,6 +96,73 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="法定授权凭证 JSON 文件路径 (缺失时外部目标保持 Fail-Closed)",
     )
     return parser.parse_args(args)
+
+
+def build_submission_handoff_results(
+    findings: List[FindingRecord],
+    target_scope: str,
+    controller: Optional[CanaryController] = None,
+) -> Dict[str, Any]:
+    """为每个已确证 Finding 经生产接线构造真实 CanarySubmissionPackage 并委托人工审核交接边界。
+
+    真实对象（不伪造）：
+      - CanarySubmissionPreparationResult：由真实 Finding 的引用/证据/PoC 衍生
+        （evidence_refs[0] / endpoint_refs[0] / target_scope / root_cause），非伪造。
+      - CanarySubmissionPackage：经生产接线委托
+        （Controller -> RuntimeBoundary -> Package Integration Adapter -> Package Boundary）
+        由 CanarySubmissionPackageBoundary.prepare_package(preparation_result）校验生成；
+        preparation_result 未就绪 → 该 Boundary 返回 BLOCK（package=None），不伪造 READY。
+      - BountySubmissionPackage：由 Package Boundary 在同一 CanarySubmissionPackage 内封装，
+        供后续报告投影复用同一实例，满足审核对象与渲染对象身份一致。
+
+    唯一 Review Handoff 委托路径（禁止旁路直连 adapter）：
+        CanaryController -> CanaryRuntimeBoundary ->
+        CanarySubmissionReviewHandoffIntegrationAdapter -> CanarySubmissionReviewHandoffBoundary
+
+    仅当调用方未注入 controller 时，缺省构造一条已接好 submission package 与 review handoff
+    两条 capability boundary 的生产 Controller（复用既有边界原语，不引入第二交接路径，
+    不直接构造/调用任何 Adapter）。
+
+    不变量 4：提交包缺失/未就绪 → 阻断该 Finding 草稿（不回退、不伪造）。
+    仅对 Verdict.CONFIRMED 的 Finding 生成草稿；其余 Finding 不进入交接边界。
+    不重构 CanaryController / 不引入第二交接路径 / 不伪造验证收据或证据引用。
+
+    返回 {finding.fingerprint: CanarySubmissionReviewHandoffResult}。
+    """
+    if controller is None:
+        controller = CanaryController(
+            runtime_boundary=CanaryRuntimeBoundary(
+                canary_submission_package_capability_boundary=CanarySubmissionPackageBoundary(),
+                canary_submission_review_handoff_capability_boundary=CanarySubmissionReviewHandoffBoundary(),
+            )
+        )
+    results: Dict[str, Any] = {}
+    for f in findings:
+        if f.verdict != Verdict.CONFIRMED:
+            continue
+        # 真实上游准备契约：由真实 Finding 的引用/证据/PoC 衍生（不伪造）。
+        preparation_result = CanarySubmissionPreparationResult(
+            evidence_id=f.evidence_refs[0] if f.evidence_refs else "",
+            target_identity=f.endpoint_refs[0] if f.endpoint_refs else "",
+            scope=target_scope,
+            preparation_status=SUBMISSION_PREPARATION_READY,
+            reason=f.root_cause or "confirmed finding ready for submission preparation",
+        )
+        # 经生产接线委托（Controller -> RuntimeBoundary -> Package Adapter -> Package Boundary）。
+        canary_pkg = controller.prepare_canary_submission_package(
+            CanarySubmissionPackageRequest(preparation_result=preparation_result)
+        )
+        # 不变量 4：提交包缺失/未就绪 → 阻断该 Finding 草稿（不回退、不伪造）。
+        if (
+            canary_pkg is None
+            or getattr(canary_pkg, "package_status", "") != SUBMISSION_PACKAGE_READY_STATUS
+            or getattr(canary_pkg, "package", None) is None
+        ):
+            continue
+        req = CanarySubmissionReviewHandoffRequest(submission_package=canary_pkg)
+        # 经生产接线委托（Controller -> RuntimeBoundary -> Adapter -> Boundary），禁止旁路直连 adapter。
+        results[f.fingerprint] = controller.prepare_canary_submission_review_handoff(req)
+    return results
 
 
 def run_pipeline(args: argparse.Namespace) -> int:
@@ -359,9 +444,19 @@ def run_pipeline(args: argparse.Namespace) -> int:
             checkpoint.last_completed_index = idx
             checkpoint.save_atomic(checkpoint_file)
 
+    # 3.5 人工审核交接边界控制：为每个已确证 Finding 构造真实提交包并调用 Phase 11-O 交接边界
+    submission_handoff_results = build_submission_handoff_results(
+        findings=findings,
+        target_scope=run.scope.target_domain,
+    )
     # 3. 驱动战报只读投影原子化落盘
     run.status = RunStatus.COMPLETED
-    projector = ReportProjector(run=run, ledger=ledger, findings=findings)
+    projector = ReportProjector(
+        run=run,
+        ledger=ledger,
+        findings=findings,
+        submission_handoff_results=submission_handoff_results,
+    )
     projected = projector.project_all(output_dir)
 
     print(f"[+] 审计完成！Run ID: {run_id}")

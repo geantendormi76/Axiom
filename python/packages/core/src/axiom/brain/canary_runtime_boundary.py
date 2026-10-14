@@ -273,6 +273,12 @@ from axiom.brain.canary_submission_package_integration import (  # noqa: F401
     CanarySubmissionPackage,
     SUBMISSION_PACKAGE_BLOCKED,
 )
+from axiom.brain.canary_submission_review_handoff_integration import (  # noqa: F401
+    CanarySubmissionReviewHandoffIntegrationAdapter,
+    CanarySubmissionReviewHandoffBoundary,
+    CanarySubmissionReviewHandoffResult,
+    SUBMISSION_REVIEW_HANDOFF_BLOCKED,
+)
 from axiom.brain.canary_runtime_evidence import (  # noqa: F401
     CanaryRuntimeEvidenceRecord,
     CanaryRuntimeEvidenceCaptureBoundary,
@@ -354,6 +360,7 @@ class CanaryRuntimeBoundary:
         "_canary_verification_receipt_integration_adapter",
         "_canary_submission_preparation_integration_adapter",
         "_canary_submission_package_integration_adapter",
+        "_canary_submission_review_handoff_integration_adapter",
     )
 
     def __init__(
@@ -440,6 +447,12 @@ class CanaryRuntimeBoundary:
         ] = None,
         canary_submission_package_capability_boundary: Optional[
             CanarySubmissionPackageBoundary
+        ] = None,
+        canary_submission_review_handoff_integration_adapter: Optional[
+            CanarySubmissionReviewHandoffIntegrationAdapter
+        ] = None,
+        canary_submission_review_handoff_capability_boundary: Optional[
+            CanarySubmissionReviewHandoffBoundary
         ] = None,
     ) -> None:
         self._finalizer = finalizer or EvidenceFinalizer()
@@ -684,6 +697,19 @@ class CanaryRuntimeBoundary:
             )
         else:
             self._canary_submission_package_integration_adapter = None
+        if canary_submission_review_handoff_integration_adapter is not None:
+            self._canary_submission_review_handoff_integration_adapter = (
+                canary_submission_review_handoff_integration_adapter
+            )
+        elif canary_submission_review_handoff_capability_boundary is not None:
+            # 复用已有 CanarySubmissionReviewHandoffBoundary 构建审核交接集成边界。
+            self._canary_submission_review_handoff_integration_adapter = (
+                CanarySubmissionReviewHandoffIntegrationAdapter(
+                    canary_submission_review_handoff_capability_boundary=canary_submission_review_handoff_capability_boundary
+                )
+            )
+        else:
+            self._canary_submission_review_handoff_integration_adapter = None
 
     def finalize(
         self,
@@ -2007,6 +2033,37 @@ class CanaryRuntimeBoundary:
             scope="",
             package_status=SUBMISSION_PACKAGE_BLOCKED,
             package=None,
+            reason=reason,
+        )
+
+    def prepare_canary_submission_review_handoff(
+        self, request: Any
+    ) -> CanarySubmissionReviewHandoffResult:
+        """CanarySubmissionPackage → 人工审核交接结果（委托 CanarySubmissionReviewHandoffIntegrationAdapter）。
+
+        Controller 不直接 import canary_submission_review_handoff_integration 模块（仅委托 RuntimeBoundary）。
+
+        Fail-Closed：
+          - 未配 _canary_submission_review_handoff_integration_adapter → CanarySubmissionReviewHandoffResult(BLOCK)。
+          - request 缺失 / submission_package 缺失 / package 非 READY / 标识为空 /
+            底层报告缺失 / 底层报告无 callable render_markdown / capability 缺失 → BLOCK。
+        """
+        if self._canary_submission_review_handoff_integration_adapter is None:
+            return self._canary_submission_review_handoff_block(
+                "canary submission review handoff integration adapter unavailable"
+            )
+        return self._canary_submission_review_handoff_integration_adapter.review_handoff(request)
+
+    def _canary_submission_review_handoff_block(
+        self, reason: str
+    ) -> CanarySubmissionReviewHandoffResult:
+        """Fail-Closed：构造一个 BLOCK 审核交接结果合同结果。"""
+        return CanarySubmissionReviewHandoffResult(
+            handoff_status=SUBMISSION_REVIEW_HANDOFF_BLOCKED,
+            submission_package=None,
+            evidence_id="",
+            target_identity="",
+            scope="",
             reason=reason,
         )
 
