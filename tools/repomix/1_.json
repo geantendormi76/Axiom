@@ -27,7 +27,6 @@
       { "pattern": "**/tools/**", "directoryStructureOnly": true },
       { "pattern": "**/triage/**", "directoryStructureOnly": true },
       { "pattern": "**/utils/**", "directoryStructureOnly": true },
-      { "pattern": "**/verifier/**", "directoryStructureOnly": true },
       { "pattern": "HANDOFF.md", "compress": false },
       { "pattern": "README.md", "compress": false },
       { "pattern": "configs/**/*", "compress": false },
