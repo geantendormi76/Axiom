@@ -46,11 +46,24 @@ _VALID = {
     "authorization_id": "AUTH-TEST-001",
     "target_domain": _TARGET,
     "authorized_by": "test-authority",
+    # 正式契约新增批准身份字段。
+    "approved_by": "test-approver",
+    "approved_at": "2026-09-30T00:00:00Z",
+    "approval_reference": "AUDIT-REF-TEST-001",
+    "scope_statement": "GET/HEAD on ikuai8.com, no destructive actions",
     # 窗口已更新为当前 UTC 时间下有效、宽裕且确定的区间；断言未改动。
     "authorized_at": "2026-10-01T00:00:00Z",
     "valid_until": "2027-10-01T00:00:00Z",
     "engagement_type": "READ_ONLY_CANARY",
     "allow_destructive": False,
+    # 正式契约新增运行时范围参数。
+    "operator_identity": {
+        "human_operator_id": "operator-001",
+        "role": "canary_operator",
+        "tenant_id": "tenant-anon",
+    },
+    "allowed_methods": ["GET", "HEAD"],
+    "excluded_paths": [],
     "notes": "fixture only",
 }
 

@@ -258,6 +258,55 @@ class CanarySubmissionPackageIntegrationAdapterContractTests(unittest.TestCase):
         markdown = result.package.render_markdown()
         self.assertIn("Bug Bounty Vulnerability Submission", markdown)
 
+    # ---- Gap 1：真实 finding 经准备结果传播 → compose_from_finding 装配真实提交包 ----
+    def test_19_real_finding_propagates_to_package(self) -> None:
+        """【Gap 1】preparation result 携带真实 FindingRecord → package 复用
+        BountySubmissionPackage.compose_from_finding（真实标题/PoC/trace，非占位）。"""
+        from axiom.findings.models import FindingRecord, Severity, TraceStep, Verdict
+
+        finding = FindingRecord(
+            finding_id="FINDING-GAP1",
+            verdict=Verdict.CONFIRMED,
+            fingerprint="fp:authorization:orders_service:gap1",
+            title="BOLA: 订单导出端点跨租户越权泄露",
+            description="d",
+            root_cause="服务端控制器缺少租户属主校验",
+            severity=Severity.HIGH,
+            poc_code="curl -s -i 'https://api.example.test/api/v1/orders/99901'",
+            endpoint_refs=["GET:/api/v1/orders/99901"],
+            evidence_refs=["ev:phys:99901"],
+            trace=[TraceStep("sink", "routes/orders.js", 42, "exportOrder", "物理越权泄露")],
+        )
+        prep = CanarySubmissionPreparationResult(
+            evidence_id="EV-GAP1",
+            target_identity="GET:/api/v1/orders/99901",
+            scope="https://example.com/*",
+            preparation_status=SUBMISSION_PREPARATION_READY_STATUS,
+            reason="canary submission preparation prepared",
+            finding=finding,
+        )
+        result = CanarySubmissionPackageIntegrationAdapter().prepare_package(_request(prep))
+        self.assertEqual(result.package_status, SUBMISSION_PACKAGE_READY_STATUS)
+        pkg = result.package
+        # 复用 compose_from_finding：真实标题 / PoC / trace（非占位）。
+        self.assertEqual(pkg.title, "BOLA: 订单导出端点跨租户越权泄露")
+        self.assertEqual(pkg.poc_code, "curl -s -i 'https://api.example.test/api/v1/orders/99901'")
+        self.assertEqual(pkg.asset, "GET:/api/v1/orders/99901")
+        self.assertEqual(pkg.endpoint, "/api/v1/orders/99901")
+        self.assertTrue(pkg.trace)
+        self.assertIn("ev:phys:99901", pkg.evidence_summary)
+        md = pkg.render_markdown()
+        self.assertNotIn("Program Trace: (none)", md)
+        self.assertIn("curl -s -i 'https://api.example.test/api/v1/orders/99901'", md)
+
+    # ---- Gap 1：无 finding → 既有占位装配（向后兼容）----
+    def test_20_missing_finding_keeps_placeholder_backward_compatible(self) -> None:
+        """【Gap 1】preparation result 无 finding（缺省 None）→ 保持既有占位装配。"""
+        adapter = CanarySubmissionPackageIntegrationAdapter()
+        result = adapter.prepare_package(_request(_preparation_result()))
+        self.assertEqual(result.package_status, SUBMISSION_PACKAGE_READY_STATUS)
+        self.assertIn("Canary Submission Package for", result.package.title)
+
 
 if __name__ == "__main__":
     unittest.main()

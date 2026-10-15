@@ -183,15 +183,28 @@ class TargetedAuditContractTests(unittest.TestCase):
                 "line": 12,
             }]), encoding="utf-8")
 
-            # 临时（非持久、非仓库内）自写授权记录，allow_destructive=True
+            # 临时（非持久、非仓库内）自写授权记录，allow_destructive=True。
+            # 已补齐正式契约全部必填字段，使加载器通过（Fail-Closed 不在此处触发），
+            # 从而让破坏性守卫在构造 Scope/Transport 之前抛出 AuthorizationPrerequisiteError。
             rec_file.write_text(json.dumps({
                 "authorization_id": "AUTH-DESTRUCTIVE-SELF-GRANT",
                 "target_domain": "example.test",
                 "authorized_by": "self-written-json",
+                "approved_by": "self-written-json",
+                "approved_at": "2025-12-01T00:00:00Z",
+                "approval_reference": "AUDIT-REF-DESTRUCTIVE-SELF-GRANT",
+                "scope_statement": "GET/HEAD on example.test",
                 "authorized_at": "2026-01-01T00:00:00Z",
                 "valid_until": "2027-01-01T00:00:00Z",
                 "engagement_type": "READ_ONLY_CANARY",
                 "allow_destructive": True,
+                "operator_identity": {
+                    "human_operator_id": "self-written-json",
+                    "role": "canary_operator",
+                    "tenant_id": "tenant-anon",
+                },
+                "allowed_methods": ["GET", "HEAD"],
+                "excluded_paths": [],
             }), encoding="utf-8")
 
             args = run_targeted_audit.parse_args([
@@ -281,6 +294,159 @@ class TargetedAuditContractTests(unittest.TestCase):
         )
 
         self.assertNotIn(finding.fingerprint, handoff)
+
+    def test_07_end_to_end_reproduced_finding_produces_traceable_bounty_package(self) -> None:
+        """【Gap 2 护栏 · 成功分支】真实 run_pipeline 复现成功 → confirmed finding +
+        含真实 evidence_refs（可追溯）的 BOUNTY-SUBMISSION.md。
+
+        全程经生产入口 run_pipeline()（非边界单元测试），对离线 LocalFixtureServer 的 /ok
+        （确定性复现端点，源码确认）执行完整链路：研究循环 → verify_candidate_poc()
+        → IndependentVerifier(双盲) → PromotionGate → CONFIRMED → BountyEligibilityGate
+        → build_submission_handoff_results → ReportProjector 渲染 BOUNTY-SUBMISSION.md。
+        """
+        with LocalFixtureServer() as fixture:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                tasks_file = tmp_path / "task.json"
+                out_dir = tmp_path / "artifacts"
+
+                canary_task = {
+                    "task_id": "GAP2-SUCCESS-001",
+                    "coverage_id": "cov-gap2-success",
+                    "attack_class": "authorization",
+                    "method": "GET",
+                    "path": "/ok",
+                    "endpoint_id": "GET:/ok",
+                    "source_file": "server.py",
+                    "line": 12,
+                }
+                tasks_file.write_text(json.dumps([canary_task]), encoding="utf-8")
+
+                args = run_targeted_audit.parse_args([
+                    "--tasks", str(tasks_file),
+                    "--base-url", fixture.base_url,
+                    "--output-dir", str(out_dir),
+                    "--max-tasks", "1",
+                    "--timeout", "3",
+                ])
+
+                exit_code = run_targeted_audit.run_pipeline(args)
+                self.assertEqual(exit_code, 0)
+
+                # 1. findings.json 存在一条真实确认发现，evidence_refs 非空且来自真实执行
+                findings_path = out_dir / "findings.json"
+                self.assertTrue(findings_path.exists(), "findings.json 缺失")
+                findings_data = json.loads(findings_path.read_text(encoding="utf-8"))
+                findings = (
+                    findings_data.get("findings", []) if isinstance(findings_data, dict) else findings_data
+                )
+                confirmed = [
+                    f for f in findings if str(f.get("verdict", "")).lower() == "confirmed"
+                ]
+                self.assertTrue(confirmed, "成功分支未产生 CONFIRMED finding")
+                ev_refs = confirmed[0].get("evidence_refs") or []
+                self.assertGreater(len(ev_refs), 0,
+                                   "confirmed finding 的 evidence_refs 为空（非真实执行证据）")
+
+                # 2. BOUNTY-SUBMISSION.md 由生产路径生成且非空
+                bounty_path = out_dir / "BOUNTY-SUBMISSION.md"
+                self.assertTrue(bounty_path.exists(), "BOUNTY-SUBMISSION.md 缺失")
+                self.assertGreater(bounty_path.stat().st_size, 0, "BOUNTY-SUBMISSION.md 为空")
+
+                # 3. 文档内容可追溯至上述确认 finding 的真实 evidence_refs（非仅标题/文件存在）
+                md_content = bounty_path.read_text(encoding="utf-8")
+                for ref in ev_refs:
+                    self.assertIn(ref, md_content,
+                                  f"BOUNTY-SUBMISSION.md 未包含 confirmed finding 的真实 evidence_refs: {ref}")
+                # 可追溯性补充：文档含该 confirmed finding 的真实端点身份
+                self.assertTrue(
+                    any(ep in md_content for ep in (confirmed[0].get("endpoint_refs") or [])),
+                    "BOUNTY-SUBMISSION.md 未包含 confirmed finding 的真实端点身份",
+                )
+                # 4. PoC 与源 Finding 真实一致（非占位、非测试硬编码假数据）
+                real_poc = confirmed[0].get("poc_code") or ""
+                self.assertTrue(real_poc, "源 confirmed finding 的 poc_code 为空（非真实 PoC）")
+                self.assertIn(real_poc, md_content,
+                              "BOUNTY-SUBMISSION.md 的 PoC 与源 Finding 真实 PoC 不一致")
+                # 5. Program Trace 与源 Finding 真实 trace 对应，不再显示 (none)
+                real_trace = confirmed[0].get("trace") or []
+                self.assertTrue(real_trace, "源 confirmed finding 的 trace 为空（非真实 trace）")
+                self.assertNotIn("Program Trace: (none)", md_content,
+                                 "BOUNTY-SUBMISSION.md 仍显示 Program Trace: (none)")
+                for step in real_trace:
+                    self.assertIn(f"{step.get('file_path')}:{step.get('line')}", md_content,
+                                  "BOUNTY-SUBMISSION.md 的 Program Trace 与源 Finding trace "
+                                  "（file_path:line）不对应")
+                # 6. 漏洞身份与技术内容来自真实 finding（非占位标题/根因）
+                self.assertIn(confirmed[0].get("title", ""), md_content,
+                              "BOUNTY-SUBMISSION.md 未包含 confirmed finding 的真实标题")
+                self.assertNotIn("Canary Submission Package for", md_content,
+                                 "BOUNTY-SUBMISSION.md 仍使用占位标题（真实 finding 未传播）")
+                real_root_cause = confirmed[0].get("root_cause") or ""
+                self.assertTrue(real_root_cause, "源 confirmed finding 的 root_cause 为空")
+                self.assertIn(real_root_cause, md_content,
+                              "BOUNTY-SUBMISSION.md 未包含 confirmed finding 的真实根因")
+
+    def test_08_end_to_end_not_reproduced_produces_no_bounty_draft(self) -> None:
+        """【Gap 2 护栏 · 失败分支】真实 run_pipeline 未复现 → 无 confirmed finding，
+        BOUNTY-SUBMISSION.md 不渲染任何提交草稿（Fail-Closed，不伪造）。
+
+        对离线 LocalFixtureServer 的 /forbidden（源码确认 403 = 边界守住、不复现）执行完整
+        run_pipeline() 链路，断言：无 confirmed finding；BOUNTY-SUBMISSION.md 不含任何
+        confirmed finding 草稿 / 真实 evidence_refs，仅输出零发现文案。
+        """
+        with LocalFixtureServer() as fixture:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                tasks_file = tmp_path / "task.json"
+                out_dir = tmp_path / "artifacts"
+
+                canary_task = {
+                    "task_id": "GAP2-FAILURE-001",
+                    "coverage_id": "cov-gap2-failure",
+                    "attack_class": "authorization",
+                    "method": "GET",
+                    "path": "/forbidden",
+                    "endpoint_id": "GET:/forbidden",
+                    "source_file": "server.py",
+                    "line": 12,
+                }
+                tasks_file.write_text(json.dumps([canary_task]), encoding="utf-8")
+
+                args = run_targeted_audit.parse_args([
+                    "--tasks", str(tasks_file),
+                    "--base-url", fixture.base_url,
+                    "--output-dir", str(out_dir),
+                    "--max-tasks", "1",
+                    "--timeout", "3",
+                ])
+
+                exit_code = run_targeted_audit.run_pipeline(args)
+                self.assertEqual(exit_code, 0)
+
+                # 1. findings.json 无 confirmed finding（未复现 → 不晋级、不伪造）
+                findings_path = out_dir / "findings.json"
+                self.assertTrue(findings_path.exists(), "findings.json 缺失")
+                findings_data = json.loads(findings_path.read_text(encoding="utf-8"))
+                findings = (
+                    findings_data.get("findings", []) if isinstance(findings_data, dict) else findings_data
+                )
+                confirmed = [
+                    f for f in findings if str(f.get("verdict", "")).lower() == "confirmed"
+                ]
+                self.assertEqual(confirmed, [],
+                                 "失败分支不应产生 CONFIRMED finding（不得伪造晋级状态）")
+
+                # 2. BOUNTY-SUBMISSION.md 存在但不渲染任何 confirmed finding 草稿 / evidence_refs
+                bounty_path = out_dir / "BOUNTY-SUBMISSION.md"
+                self.assertTrue(bounty_path.exists(), "BOUNTY-SUBMISSION.md 缺失")
+                md_content = bounty_path.read_text(encoding="utf-8")
+                # 不得出现任何 confirmed finding 草稿
+                self.assertNotIn("Finding #1", md_content,
+                                 "失败分支不应渲染任何 confirmed finding 提交草稿")
+                # Fail-Closed 伪策略：输出零发现文案，不含真实 evidence_refs 链
+                self.assertIn("No promotable vulnerabilities", md_content,
+                              "失败分支应输出零发现文案（Fail-Closed 伪策略）")
 
     def test_06_production_path_block_when_invariant_not_vulnerable(self) -> None:
         """【契约 6】生产入口反向：invariant_evaluation.status != vulnerable → BLOCK。

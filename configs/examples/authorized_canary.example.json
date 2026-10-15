@@ -2,9 +2,20 @@
   "authorization_id": "EXAMPLE-CANARY-READ-0001",
   "target_domain": "ikuai8.com",
   "authorized_by": "EXAMPLE-HUMAN-APPROVER",
+  "approved_by": "EXAMPLE-HUMAN-APPROVER",
+  "approved_at": "2026-01-01T00:00:00Z",
   "authorized_at": "2026-01-01T00:00:00Z",
   "valid_until": "2026-01-02T00:00:00Z",
+  "approval_reference": "EXAMPLE-AUDIT-REF-0001",
+  "scope_statement": "GET/HEAD on ikuai8.com and explicitly authorized subdomains; no destructive actions.",
+  "operator_identity": {
+    "human_operator_id": "EXAMPLE-HUMAN-OPERATOR",
+    "role": "canary_operator",
+    "tenant_id": "EXAMPLE-TENANT"
+  },
   "engagement_type": "READ_ONLY_CANARY",
   "allow_destructive": false,
+  "allowed_methods": ["GET", "HEAD"],
+  "excluded_paths": [],
   "notes": "声明式只读金丝雀配置模板，非真实授权证明。替换为真实演练目标与人工批准流水后再用于 --authorization-record。不得入库真实凭据。"
 }

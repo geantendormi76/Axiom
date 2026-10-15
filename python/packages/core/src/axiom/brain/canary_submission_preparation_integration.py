@@ -69,9 +69,14 @@ _UNSET = object()
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class CanarySubmissionPreparationRequest:
-    """Canary 提交准备请求合同：携带上游验证回执（Phase 11-L 产物）。"""
+    """Canary 提交准备请求合同：携带上游验证回执（Phase 11-L 产物）与真实 Finding。
+
+    finding：同一已确证 Finding 的真实 FindingRecord（Gap 1：真实 PoC/trace/evidence_refs
+    向赏金报告传播所必需）。缺省 None 时保持既有占位装配行为（向后兼容）。
+    """
 
     verification_receipt: Any
+    finding: Any = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,7 @@ class CanarySubmissionPreparationResult:
     scope: str
     preparation_status: str = ""  # "BLOCK" | "SUBMISSION_PREPARATION_READY"
     reason: str = ""
+    finding: Any = None  # Gap 1：真实 FindingRecord（供 Package Boundary 复用 compose_from_finding）
 
 
 # ---------------------------------------------------------------------------
@@ -100,8 +106,12 @@ class CanarySubmissionPreparationBoundary:
 
     __slots__ = ()
 
-    def prepare_submission(self, receipt: Any) -> CanarySubmissionPreparationResult:
+    def prepare_submission(self, receipt: Any, finding: Any = None) -> CanarySubmissionPreparationResult:
         """将 CanaryVerificationReceipt 装配为 CanarySubmissionPreparationResult（Fail-Closed）。
+
+        finding：真实 FindingRecord（Gap 1）。仅透传，不修改、不重新生成；Package Boundary
+        据此决定是否复用 BountySubmissionPackage.compose_from_finding。缺省 None 时保持既有
+        占位装配行为（向后兼容）。
 
         - receipt is None → BLOCK。
         - receipt.receipt_status != VERIFICATION_RECEIPT_READY → BLOCK。
@@ -122,14 +132,15 @@ class CanarySubmissionPreparationBoundary:
         # B2. Task 28 硬门控：独立双盲复验凭证未就绪 → BLOCK。
         if getattr(fresh_confirmation, "confirmation_status", "") != FRESH_CONFIRMATION_READY:
             return self._block(f"{_NOT_FRESH_READY_REASON}: {getattr(fresh_confirmation, 'confirmation_status', '')}")
-        # C. ALLOW：只建准备契约（透传 receipt 字段，不修改、不进入真实 submission、
-        #    不生成 Finding、不提交 bounty）。
+        # C. ALLOW：只建准备契约（透传 receipt 字段与真实 finding，不修改、不进入真实
+        #    submission、不生成 Finding、不提交 bounty）。
         return CanarySubmissionPreparationResult(
             evidence_id=str(getattr(receipt, "evidence_id", "")),
             target_identity=str(getattr(receipt, "target_identity", "")),
             scope=str(getattr(receipt, "scope", "")),
             preparation_status=SUBMISSION_PREPARATION_READY,
             reason="canary submission preparation prepared for existing authorized receipt",
+            finding=finding,
         )
 
     @staticmethod
@@ -195,10 +206,14 @@ class CanarySubmissionPreparationIntegrationAdapter:
         # D. preparation capability unavailable → BLOCK。
         if self._canary_submission_preparation_capability_boundary is None:
             return self._block(_UNAVAILABLE_REASON)
+        # Gap 1：透传真实 Finding（仅读取，不修改）。
+        finding = getattr(request, "finding", None)
         # E. ALLOW：复用 CanarySubmissionPreparationBoundary.prepare_submission（只建准备契约，
         #    不进入真实 submission / 不生成 Finding / 不提交 bounty）。
         result = (
-            self._canary_submission_preparation_capability_boundary.prepare_submission(verification_receipt)
+            self._canary_submission_preparation_capability_boundary.prepare_submission(
+                verification_receipt, finding=finding
+            )
         )
         if getattr(result, "preparation_status", "") != SUBMISSION_PREPARATION_READY:
             return self._block(getattr(result, "reason", _UNAVAILABLE_REASON))

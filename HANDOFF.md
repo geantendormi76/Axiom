@@ -68,7 +68,7 @@ Axiom Research Execution Capability
 
 Current Phase:
 
-Phase 11-N completed.
+Phase 11-N completed. Authorized Live Canary Pipeline Tasks 28–35 all CLOSED.
 Task 28 read-only contract audit (micro-steps 1–11) COMPLETED 2026-10-14 — root cause confirmed.
 Task 28 implementation COMMITTED 2026-10-14 (commit 1899b9c; closed).
 
@@ -79,6 +79,28 @@ Read-only audit proved the receipt chain passes string status fields forward and
 output (FreshVerificationResult) never entered the 11-K/L/M receipt chain (Issue 5 / Task 28 gap).
 Task 28 closed that gap: FreshVerificationResult now enters the chain via a legal
 FreshEvidenceConfirmation -> CanaryVerificationReceipt assembly. Full production path is READY.
+
+Authorized Live Canary Pipeline (Tasks 28–35) is fully CLOSED and COMMITTED:
+- Task 28 (1899b9c): FreshVerificationResult -> Receipt Production Contract (root cause).
+- Tasks 29–34: authorized live pipeline stages (Authorization/Scope/RoE -> Recon -> Collector ->
+  JS/Data Processing -> AST Analysis -> Rule+Model Analysis -> PoC -> Candidate -> Candidate
+  Fresh-Poc Verification). HEAD b985488.
+- Task 35 (b0426b7): Verified Finding -> Bounty Submission Package. Production loop now drives each
+  breakthrough candidate through the real Candidate -> CandidateVerificationAttempt ->
+  Verification/Promotion/Bounty-Eligibility gates -> BountySubmissionPackage assembly.
+- Task 36 precursor (UNCOMMITTED, 2026-10-16): Runtime authorization contract aligned with the formal
+  Canary authorization contract (CANARY-AUTHORIZATION-CONTRACT.md + ADR 0008/0009/0010/0011).
+  CanaryAuthorizationRecord gains formal-contract fields; load_authorization_record() enforces them
+  Fail-Closed; run_pipeline() derives runtime scope (allowed_methods/excluded_paths/included_subdomains)
+  from the auth record and passes them to ResearchScope/RoEEnforcementGate. See §36.
+
+Empirical end-to-end proof (2026-10-15, run against LocalFixtureServer):
+run_pipeline() on an authorized /ok task reproduces via the F1_PATH_DOT_SLASH_WRAPPED variant,
+drives verify_candidate_poc() -> IndependentVerifier (double-blind) -> PromotionGate -> verdict=confirmed,
+and build_submission_handoff_results() emits a real BountySubmissionPackage nested in
+CanarySubmissionPackage, rendered to BOUNTY-SUBMISSION.md. The confirmed FindingRecord in findings.json
+is complete and traceable: real PoC code, real program trace, remediation guidance, evidence_refs
+(CHAIN-GET:/ok-F1_PATH_DOT_SLASH_WRAPPED), severity=HIGH, endpoint=GET:/ok.
 
 New production chain (post-Task 28):
 
@@ -236,24 +258,32 @@ Do NOT redesign architecture.
 
 ---
 
-Current verified priority (2026-10-14 verification):
+Current verified priority (2026-10-15 verification):
 
-Order matters. Do NOT start with Task 27.
+Order matters. Tasks 28–35 are all CLOSED; do not re-open them.
 
 Preceding read-only contract audit (micro-steps 1–11) COMPLETED 2026-10-14 — see §32. Its findings
 confirm the priority order below; do not re-derive them.
 
-1. Task 28 — Verification Result to Receipt Production Contract (close the upstream gap first). [CLOSED, commit 1899b9c]
-2. Task 27 — Production Audit Wiring & Object Consistency (then fix the downstream wiring).
-3. Evidence / execution boundary audit (network egress, artifact/evidence hash chain, fresh isolation).
-3. Evidence / execution boundary audit (network egress, artifact/evidence hash chain, fresh isolation).
-4. One real end-to-end run on an authorized target (success AND failure paths).
+0. Runtime authorization contract aligned with formal Canary authorization contract
+   (CanaryAuthorizationRecord fields + load_authorization_record Fail-Closed + run_pipeline scope
+   derivation). [COMPLETED 2026-10-16, UNCOMMITTED — see §36]. This is the authorization foundation
+   for Task 36.
+
+1. Task 28 — Verification Result to Receipt Production Contract. [CLOSED, commit 1899b9c]
+2. Tasks 29–34 — Authorized Live Canary Pipeline stages (Authorization/Scope/RoE -> Recon ->
+   Collector -> JS/Data Processing -> AST Analysis -> Rule+Model Analysis -> PoC -> Candidate ->
+   Candidate Fresh-Poc Verification). [CLOSED, HEAD b985488]
+3. Task 35 — Verified Finding -> Bounty Submission Package. [CLOSED, commit b0426b7]
+4. Task 36 — First Full Authorized Real-World Run (success AND failure paths on a real target).
+   [PENDING — see §33 readiness assessment]
 
 See:
 
 - Section 28 Verification Findings (2026-10-14) — evidence-based current-state assessment.
 - Section 29 Guiding Protocol for Stronger AI — decision criteria and guardrails.
 - Section 30 Atomic Task 28 spec — the concrete next work.
+- Section 35 Task 35 completion record + Task 36 readiness assessment (2026-10-15).
 
 
 ---
@@ -333,15 +363,30 @@ real-world execution.
 
 Phase:
 
-11-N
+11-N + Authorized Live Canary Pipeline (Tasks 28–35 all CLOSED)
 
 HEAD (committed):
 
-1899b9c
+b0426b7
 
-Last committed Phase 11-N commit message:
+Branch: main, 12 commits ahead of origin/main. Working tree NO LONGER clean — uncommitted §36
+authorization-contract-alignment changes present (see §36).
 
-CanarySubmissionPackageIntegrationContract
+Task 35 (COMMITTED, closed) — commit b0426b7:
+feat(reporting): connect verified findings to bounty submission packages
+- scripts/run_targeted_audit.py build_pipeline loop body: build a real Candidate
+  (fingerprint/title/description/claimed_root_cause/endpoint_refs/evidence_refs/trace/status=VALIDATING),
+  drive Task 34's verify_candidate_poc(candidate, poc, invariant, endpoint, verifier) instead of
+  calling fresh_verifier.verify_poc() directly.
+- Only when attempt.is_reproduced: IndependentVerifier.verify(finding_candidate=candidate)
+  (double-blind VERIFIED) -> candidate.to_finding_record(verification_summary=v_sign) emits
+  NEEDS_VALIDATION -> PromotionGate.promote() is the single CONFIRMED transition -> remediation
+  guidance attached for the 7-question BountyEligibility gate.
+- Capture attempt.verification (content_hash = artifact SHA-256) keyed by finding fingerprint for
+  the Task 28 handoff chain.
+- Fail-closed: non-reproduced/INCONCLUSIVE/BLOCKED leaves Candidate.status unchanged, no promotion,
+  no fake-eligible package; explicit block reason preserved.
+- New contract test: python/tests/test_bounty_submission_package_assembly_contract.py (7 cases).
 
 Task 28 (COMMITTED, closed) — commit 1899b9c:
 AT587-603: Canary Fresh Confirmation + Verified Receipt Assembly
@@ -354,10 +399,14 @@ AT587-603: Canary Fresh Confirmation + Verified Receipt Assembly
 - scripts/run_targeted_audit.py: pipeline feeds FreshVerificationResult into the 11-K/L/M chain
 - contract tests for fresh confirmation, receipt assembly, submission preparation
 
-Working tree (uncommitted — do NOT reset/clean/revert; parallel work, decoupled from Task 28):
-- M reporting/projector.py
-- M pyproject.toml, uv.lock
-- M tools/repomix/1_.json
+Working tree (committed good state still b0426b7; UNCOMMITTED §36 authorization-contract-alignment
+changes now present — see §36 and §0).
+
+Empirical end-to-end proof (2026-10-15):
+run_pipeline() on an authorized /ok task reproduces via the F1_PATH_DOT_SLASH_WRAPPED variant and
+delivers a confirmed FindingRecord + a real BountySubmissionPackage rendered to BOUNTY-SUBMISSION.md.
+See §35 for the full assessment including two honest gaps (lean Canary package, no end-to-end
+regression guard).
 
 
 Chain:
@@ -441,7 +490,14 @@ Regression:
 | Phase 11-L Canary Verification Receipt Integration | DONE | commit d6a69bc |
 | Phase 11-M Submission Preparation Integration | DONE | commit 5b4906b |
 | Phase 11-N Canary Submission Package Integration | DONE | commit 540a94d |
-| Phase 11-O Canary Submission Review Handoff Integration | DONE | uncommitted (working tree, HEAD 0905303) |
+| Phase 11-O Canary Submission Review Handoff Integration | DONE | commit d6a69bc |
+| Task 28 Verification Result -> Receipt Production Contract | CLOSED | commit 1899b9c |
+| Task 29–34 Authorized Live Canary Pipeline stages (Authorization/Scope/RoE -> Recon -> Collector
+  -> JS/Data Processing -> AST Analysis -> Rule+Model Analysis -> PoC -> Candidate -> Candidate
+  Fresh-Poc Verification) | CLOSED | HEAD b985488 |
+| Task 35 Verified Finding -> Bounty Submission Package | CLOSED | commit b0426b7 |
+| Task 36 precursor — Runtime authorization contract aligned with formal contract | COMPLETED (uncommitted) | scope.py + run_targeted_audit.py; see §36 |
+| Task 36 First Full Authorized Real-World Run | PENDING | — |
 
 
 ---
@@ -1553,6 +1609,16 @@ Need:
 [x] Read-only contract audit (micro-steps 1–11) COMPLETED — findings recorded (§32)
 [x] Task 28 CLOSED and COMMITTED (1899b9c); FreshVerificationResult now enters the receipt chain (§7, §32)
 [x] Full regression green: 1526 passed
+[x] Tasks 29–34 CLOSED and COMMITTED (HEAD b985488)
+[x] Task 35 CLOSED and COMMITTED (b0426b7); verified findings now flow to BountySubmissionPackage (§7, §35)
+[x] End-to-end production path empirically proven against LocalFixtureServer (confirmed finding + BOUNTY-SUBMISSION.md) (§35)
+[x] HEAD verified (b0426b7, Task 35); working tree clean; main 12 ahead of origin/main
+[x] Task 36 readiness assessed — two honest gaps recorded before live run (§35)
+[x] Runtime authorization contract aligned with formal contract (§36): CanaryAuthorizationRecord fields, loader Fail-Closed, run_pipeline scope derivation
+[x] New test file python/tests/test_authorization_formal_contract.py (10 cases) green; ruff-clean
+[x] Full regression green: 1604 passed (8 pre-existing aimy external-fixture collection errors, unrelated)
+[x] configs/local/authorized_canary.json NOT created; HEAD still b0426b7; not committed
+[x] Working tree no longer clean — §36 uncommitted changes present
 
 
 
@@ -2095,3 +2161,181 @@ the correct process". Every READY must trace to a legal state transition, every 
 artifact, every verification to an explicit independence basis, every block to the production path.
 Only then is Axiom a Pi-driven, reproducible, auditable, trustworthy security-research instrument.
 
+
+
+# 35. Task 35 Completion Record + Task 36 Readiness Assessment (2026-10-15)
+
+## 35.1. What Task 35 was
+
+"Verified Finding -> Bounty Submission Package": build a runnable path from candidate verification
+results to a human-reviewable bounty submission package, reusing existing components. Reuse real
+interfaces: CandidateVerificationAttempt (verifier/candidate_verification.py), FreshVerificationResult,
+PromotionGate/BountyEligibilityGate (gates/verification.py, gates/bounty_eligibility.py), the existing
+BountySubmissionPackage + generators + reporting projector, Task 28 confirmation/receipt chain, and the
+existing Candidate/FindingRecord/EvidenceRef. Do NOT skip independent verification / promotion / evidence
+gates just because a candidate returns REPRODUCED. Keep human final authorization: generate the package /
+draft only, never auto-submit or auto-approve.
+
+## 35.2. What was implemented (commit b0426b7)
+
+- python/scripts/run_targeted_audit.py build_pipeline loop body now:
+  - builds a real Candidate (fingerprint/title/description/claimed_root_cause/endpoint_refs/evidence_refs/trace,
+    status=VALIDATING);
+  - drives Task 34's verify_candidate_poc(candidate, poc, invariant, endpoint, verifier) instead of calling
+    fresh_verifier.verify_poc() directly;
+  - only when attempt.is_reproduced: IndependentVerifier.verify(finding_candidate=candidate) (double-blind
+    VERIFIED) -> candidate.to_finding_record(verification_summary=v_sign) -> PromotionGate.promote() is the
+    single CONFIRMED transition -> remediation guidance attached for the 7-question BountyEligibility gate;
+  - captures attempt.verification (content_hash = artifact SHA-256) keyed by finding fingerprint for the
+    Task 28 handoff chain;
+  - fail-closed: non-reproduced/INCONCLUSIVE/BLOCKED leaves Candidate.status unchanged, no promotion, no
+    fake-eligible package, explicit block reason preserved.
+- python/tests/test_bounty_submission_package_assembly_contract.py (new, 7 cases): all-preconditions ->
+  complete traceable eligible package; not-reproduced/inconclusive -> not packaged as confirmed; missing
+  evidence_refs/provenance/verification basis -> no eligible package; gate rejection keeps block reason;
+  correct Finding/PoC/verification<->evidence_id/SHA-256 linkage; no external bounty submission triggered,
+  no Candidate state mutation to fake promotion.
+
+## 35.3. Empirical end-to-end proof (run against LocalFixtureServer, 2026-10-15)
+
+run_pipeline() on an authorized /ok task reproduces via the F1_PATH_DOT_SLASH_WRAPPED variant and delivers:
+- a confirmed FindingRecord in findings.json that is complete and traceable:
+  - poc_code = "curl -s -i -X GET 'http://127.0.0.1:<port>/./ok/./'"
+  - real program trace (sink step, server.py:12)
+  - remediation = "Add tenant ownership check on object identifier resolution"
+  - evidence_refs = ["CHAIN-GET:/ok-F1_PATH_DOT_SLASH_WRAPPED"]
+  - severity=HIGH, verdict=confirmed
+- a real BountySubmissionPackage nested in CanarySubmissionPackage, rendered to BOUNTY-SUBMISSION.md.
+
+7 contract tests pass; 447 related regression tests pass (bounty/targeted_audit/candidate_fresh/
+verification/reporting/promotion/trace_fidelity); new test file ruff-clean. No fake eligibility; fail-closed
+semantics preserved.
+
+## 35.4. Two honest gaps (NOT disguised as done)
+
+Gap 1 — The rendered BOUNTY-SUBMISSION.md is the LEAN Canary-flavored package: it drops the real PoC code and
+Program Trace (empty PoC block, "Program Trace: (none)", generic "Canary Submission Package for…" title and
+root_cause). This is a PRE-EXISTING characteristic of the Task 28 Package Boundary path
+(build_submission_handoff_results -> CanarySubmissionPackage), NOT a Task 35 defect. The canonical
+FindingRecord (findings.json) retains all rich data; only the rendered package form drops PoC/trace. My 7
+contract tests verify the RICH path BountySubmissionPackage.compose_from_finding() (with real PoC/trace),
+which is a DIFFERENT assembly line than the one build_submission_handoff_results actually takes.
+
+Gap 2 — No automated regression test asserts the end-to-end production path produces a bounty package from a
+real verified finding. Only unit contract tests + manual probes cover it. test_01 (the only test that runs
+run_pipeline) asserts artifacts/checkpoint/trace but NOT bounty-package production. The "production path
+reaches the previously-uncovered branch" approval criterion (§29) is not yet satisfied for the bounty-package
+branch on the real path.
+
+## 35.5. Task 36 readiness — "First Full Authorized Real-World Run"
+
+The plumbing is PROVEN runnable end-to-end against LocalFixtureServer (produces a confirmed finding + a bounty
+package). But "first full authorized real-world run" differs from a smoke test in three ways that must be
+decided BEFORE advancing:
+
+1. Package-quality decision (must be decided first): accept the lean Canary BOUNTY-SUBMISSION.md (structurally
+   complete but no reproducible PoC/trace), or enrich the Package Boundary / prepare_package path to carry the
+   real PoC code + program trace so the rendered package is genuinely human-reproducible. A package with an empty
+   PoC is not fully human-reviewable — this is a scope decision, not a blocker.
+2. Real target + authorization: a live run needs a real authorized target domain + a valid dual-blind
+   authorization record (separate tenant), NOT LocalFixtureServer. Confirm the target and credentials are in place.
+3. End-to-end regression guard (recommended): add one test that runs run_pipeline against LocalFixtureServer and
+   asserts BOUNTY-SUBMISSION.md (with real evidence_refs) is produced for a reproduced finding and absent for a
+   non-reproduced one — closing Gap 2 so Task 36 stands on a verified assertion, not a manual probe.
+
+Recommendation: mark Task 35 CLOSED with these two gaps recorded as known items; before Task 36, (a) align on the
+package-quality口径 (Gap 1), (b) confirm real target + authorization (Gap item 2), and (c) optionally close Gap 2
+with the end-to-end guard test.
+
+## 35.6. Files changed by Task 35 (commit b0426b7)
+
+- python/scripts/run_targeted_audit.py (M) — production wiring: Candidate -> verify_candidate_poc() -> gates ->
+  BountySubmissionPackage assembly.
+- python/tests/test_bounty_submission_package_assembly_contract.py (N, 7 cases).
+
+
+# 36. Atomic Task Progress: Runtime Authorization Contract Alignment with Formal Canary Contract
+
+Task:
+Align the RUNTIME authorization contract (CanaryAuthorizationRecord + load_authorization_record +
+run_pipeline scope derivation) with the FORMAL Canary authorization contract
+(CANARY-AUTHORIZATION-CONTRACT.md §1 field shape + ADR 0008 effect window / ADR 0009 read-only method
+cap / ADR 0010 engagement-type whitelist / ADR 0011 host exact-match). Goal: make the approved scope,
+method limits, and exclusion paths actually FLOW INTO the existing RoEEnforcementGate / ResearchScope —
+not merely live in docs or JSON.
+
+State captured at:
+2026-10-16, implemented against working tree (HEAD b0426b7). UNCOMMITTED — not committed. No network.
+
+Status:
+COMPLETED (uncommitted). Full regression: 1604 passed, 35 skipped, 5 xpassed, 0 failed.
+8 collection ERRORS are pre-existing external-Aimy-source failures (/tmp/aimy-ext/tools/reasoning_engine.py
+missing), unrelated to this change. New test file ruff-clean.
+
+---
+
+## 36.1. What was implemented (source locations)
+
+- python/packages/core/src/axiom/brain/scope.py — CanaryAuthorizationRecord:
+  added formal-contract fields WITH defaults (so existing direct constructions keep working):
+  operator_identity, allowed_methods, excluded_paths, approved_by, approved_at, approval_reference,
+  scope_statement. __post_init__ normalizes allowed_methods / excluded_paths (uppercase/strip; stores,
+  does not expand or tighten).
+- load_authorization_record() — Fail-Closed validation of the formal contract:
+  _AUTH_REQUIRED_FIELDS (11 keys), _AUTH_REQUIRED_STR_FIELDS (6 non-empty strings),
+  _AUTH_REQUIRED_TIMESTAMP_FIELDS (approved_at / authorized_at / valid_until ISO-8601 UTC).
+  Rejects: missing approval reference / empty scope_statement / operator_identity missing
+  human_operator_id/role/tenant_id / allowed_methods non-GET-HEAD subset for READ_ONLY_CANARY (ADR 0009)
+  / excluded_paths wrong type. Timestamps validated but stored as raw strings (preserves 'Z' format;
+  effect window still re-parsed by the gate). engagement_type still defaults to READ_ONLY_CANARY when
+  absent, but an otherwise-incomplete record is NOT auto-completed as valid.
+- python/scripts/run_targeted_audit.py — run_pipeline(): runtime scope now DERIVED from the validated
+  auth record: allowed_methods = record.allowed_methods (GET/HEAD subset for READ_ONLY_CANARY),
+  excluded_paths / included_subdomains passed to ResearchScope. When auth_record is None (local loopback /
+  unauthorized) the legacy safe default ["GET","POST","PUT"] is preserved. This FIXES the previous
+  hardcoded allowed_methods=["GET","POST","PUT"] inconsistency with ADR 0009 — method permission now only
+  ever tightens, never expands via default merge.
+
+- configs/examples/authorized_canary.example.json — filled with formal-contract fields (template).
+- Existing fixtures updated (semantics unchanged; loader now passes): _VALID in
+  test_authorization_loader_contract.py; valid_json×2 / self_written_json / partial in
+  test_d6_live_canary_negative_contract.py; test_02 destructive fixture in
+  test_targeted_audit_contract.py.
+
+- NEW python/tests/test_authorization_formal_contract.py (10 cases, ruff-clean):
+  - AUTH-FORMAL-1/2: missing approval reference / empty scope_statement / missing approval identity /
+    READ_ONLY allowed_methods non-GET/HEAD-subset / excluded_paths wrong type -> loader rejects.
+  - AUTH-FORMAL-3/4: REAL RoEEnforcementGate (no mock) — only-read Scope.allowed_methods derived from
+    record; READ_ONLY POST blocked (RoEBoundaryViolationError); excluded path /admin hit -> blocked,
+    un-excluded GET path passes.
+  - AUTH-FORMAL-5: a fully-valid synthetic record for example.test still FAILS-CLOSED for an out-of-scope
+    external host other.evil.test (ADR 0011 exact host match) — loading != blanket execution grant.
+  - AUTH-FORMAL-6/7: run_pipeline derives runtime scope from record (allowed_methods=GET/HEAD,
+    excluded_paths, included_subdomains) vs legacy default when no record.
+
+## 36.2. Invariants preserved
+
+- No second authorization system; the single RoEEnforcementGate remains the only physical-request gate.
+- Controller/RuntimeBoundary dependency direction unchanged.
+- Dataclass new fields have defaults -> all existing direct CanaryAuthorizationRecord(...) constructions
+  (host-scope / roe / aimy_a16 / information_gain tests) keep passing.
+- Completeness check lives at the LOADER level only; window validation stays at the GATE.
+- No configs/local/authorized_canary.json created; no real auth file; no network; HEAD still b0426b7.
+- Existing uncommitted user changes preserved (HANDOFF.md, canary_submission_package_integration.py,
+  canary_submission_preparation_integration.py, run_targeted_audit.py,
+  test_canary_submission_package_integration_contract.py, test_targeted_audit_contract.py).
+
+## 36.3. Known residual (flagged, not a bypass)
+
+- The CLI previously defaulted allowed_methods to ["GET","POST","PUT"] for the no-record path; this is
+  preserved as the legacy safe default for local loopback / unauthorized scope and does NOT widen the
+  READ_ONLY_CANARY boundary (the record path is hard-capped GET/HEAD at the loader). Flagged for human
+  awareness only.
+
+## 36.4. Next Single Action (for next session)
+
+- This authorization-contract alignment is the FOUNDATION for Task 36 ("First Full Authorized
+  Real-World Run"). Before a real target run: (a) a human supplies a real dual-blind authorization record
+  (configs/local/authorized_canary.json, currently absent); (b) confirm package-quality 口径 (Task 35 Gap 1);
+  (c) optionally close Task 35 Gap 2 with an end-to-end guard test. Then run Task 36 against the real target.
+- Passing tests are NOT approval; §29 guiding protocol still applies.

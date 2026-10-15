@@ -84,11 +84,35 @@ class CanaryAuthorizationRecord:
     allow_destructive: bool = False
     notes: str = ""
     authorized_subdomains: frozenset[str] = field(default_factory=frozenset)
+    # 正式授权契约新增字段（CANARY-AUTHORIZATION-CONTRACT.md）：
+    # operator_identity / approved_by / approved_at / approval_reference / scope_statement
+    # 为人工批准与范围声明物证；allowed_methods / excluded_paths 为运行时范围参数，
+    # 由生产入口传递至 ResearchScope。缺失/类型错误/空值由 load_authorization_record()
+    # 在物理发包前 Fail-Closed 拒绝；此处仅作归一化存储（对直接构造保持宽松）。
+    operator_identity: dict = field(default_factory=dict)
+    allowed_methods: List[str] = field(default_factory=list)
+    excluded_paths: List[str] = field(default_factory=list)
+    approved_by: str = ""
+    approved_at: str = ""
+    approval_reference: str = ""
+    scope_statement: str = ""
 
     def __post_init__(self) -> None:
         # 规范化并校验授权根主机。
         root = _normalize_host(self.target_domain)
         object.__setattr__(self, "target_domain", root)
+
+        # 归一化允许方法清单：大写、去空白；仅存储，不在此扩大/收紧（加载器与门禁分别校验）。
+        if self.allowed_methods:
+            normalized_methods: List[str] = [
+                m.upper().strip() for m in self.allowed_methods if isinstance(m, str)
+            ]
+            object.__setattr__(self, "allowed_methods", normalized_methods)
+        if self.excluded_paths:
+            normalized_paths: List[str] = [
+                p for p in self.excluded_paths if isinstance(p, str)
+            ]
+            object.__setattr__(self, "excluded_paths", normalized_paths)
 
         # 规范化并校验显式子域名清单：仅接受完整主机名，禁止通配符与根域外条目。
         raw = self.authorized_subdomains
@@ -204,11 +228,33 @@ def _find_repo_root(start: Path) -> Path:
 _REPO_ROOT = _find_repo_root(Path(__file__).resolve())
 DEFAULT_AUTHORIZATION_PATH: Path = _REPO_ROOT / "configs" / "local" / "authorized_canary.json"
 
-# 法定授权必填字段（按 CanaryAuthorizationRecord 构造顺序）
+# 法定授权必填字段（对齐 CANARY-AUTHORIZATION-CONTRACT.md 正式契约）。
+# _AUTH_REQUIRED_FIELDS：所有契约要求必须存在的键（含非字符串类型）。
 _AUTH_REQUIRED_FIELDS: tuple[str, ...] = (
     "authorization_id",
     "target_domain",
     "authorized_by",
+    "approved_by",
+    "approved_at",
+    "authorized_at",
+    "valid_until",
+    "approval_reference",
+    "scope_statement",
+    "operator_identity",
+    "allowed_methods",
+)
+# _AUTH_REQUIRED_STR_FIELDS：要求非空字符串的契约字段。
+_AUTH_REQUIRED_STR_FIELDS: tuple[str, ...] = (
+    "authorization_id",
+    "target_domain",
+    "authorized_by",
+    "approved_by",
+    "approval_reference",
+    "scope_statement",
+)
+# _AUTH_REQUIRED_TIMESTAMP_FIELDS：要求 ISO-8601 UTC 时间戳的契约字段。
+_AUTH_REQUIRED_TIMESTAMP_FIELDS: tuple[str, ...] = (
+    "approved_at",
     "authorized_at",
     "valid_until",
 )
@@ -236,6 +282,10 @@ def load_authorization_record(
       立即抛出 ValueError；不吞异常、不转默认、不伪造/example 记录继续执行。
     - engagement_type / allow_destructive / notes 缺失时保持 CanaryAuthorizationRecord
       默认值 (READ_ONLY_CANARY / False / "")。
+    - 正式契约新增字段（approved_by / approved_at / approval_reference /
+      scope_statement / operator_identity / allowed_methods）为必填：缺失、类型错误、
+      空值或 READ_ONLY_CANARY 下 allowed_methods 非 GET/HEAD 子集，均抛 ValueError
+      Fail-Closed；excluded_paths 可选（缺失时为空清单）。
 
     复用边界：与 CanaryAuthorizationRecord 同处 axiom.brain.scope，
     供 run_targeted_audit CLI 与 ResearchScope/RoEEnforcementGate 执行链统一消费。
@@ -269,8 +319,9 @@ def load_authorization_record(
             f"{', '.join(missing)}"
         )
 
+    # 必填字符串字段：类型与空值检查。
     wrong_type = [
-        key for key in _AUTH_REQUIRED_FIELDS
+        key for key in _AUTH_REQUIRED_STR_FIELDS
         if not isinstance(data[key], str) or not data[key].strip()
     ]
     if wrong_type:
@@ -278,6 +329,10 @@ def load_authorization_record(
             f"Authorization record JSON at '{target}' required field(s) must be non-empty strings: "
             f"{', '.join(wrong_type)}"
         )
+
+    # 必填时间戳字段：ISO-8601 UTC 格式校验（approved_at / authorized_at / valid_until）。
+    for ts_field in _AUTH_REQUIRED_TIMESTAMP_FIELDS:
+        _parse_authorization_timestamp(data[ts_field], ts_field)
 
     # engagement_type：缺失 -> 缺省 READ_ONLY_CANARY；显式提供但非字符串或不在
     # 生产白名单内 -> ValueError Fail-Closed（不透传、不降级）。
@@ -290,18 +345,76 @@ def load_authorization_record(
             f"(ADR 0010)."
         )
 
+    # operator_identity：人工批准身份对象，human_operator_id / role / tenant_id 非空字符串。
+    operator_identity = data["operator_identity"]
+    if not isinstance(operator_identity, dict):
+        raise ValueError(
+            "Authorization record JSON at '{target}' operator_identity must be an object "
+            "with human_operator_id, role, tenant_id".format(target=target)
+        )
+    for op_field in ("human_operator_id", "role", "tenant_id"):
+        op_value = operator_identity.get(op_field)
+        if not isinstance(op_value, str) or not op_value.strip():
+            raise ValueError(
+                f"Authorization record JSON at '{target}' operator_identity.{op_field} "
+                "must be a non-empty string"
+            )
+
+    # allowed_methods：非空字符串清单；READ_ONLY_CANARY 须为 GET/HEAD 子集 (ADR 0009)。
+    allowed_methods = data["allowed_methods"]
+    if not isinstance(allowed_methods, list) or not allowed_methods:
+        raise ValueError(
+            f"Authorization record JSON at '{target}' allowed_methods must be a "
+            "non-empty list of HTTP methods"
+        )
+    normalized_methods: list[str] = []
+    for method in allowed_methods:
+        if not isinstance(method, str) or not method.strip():
+            raise ValueError(
+                f"Authorization record JSON at '{target}' allowed_methods entries "
+                "must be non-empty strings"
+            )
+        normalized_methods.append(method.upper().strip())
+    if engagement_type == "READ_ONLY_CANARY":
+        out_of_cap = [m for m in normalized_methods if m not in ("GET", "HEAD")]
+        if out_of_cap:
+            raise ValueError(
+                f"Authorization record JSON at '{target}' READ_ONLY_CANARY allowed_methods "
+                f"must be a subset of GET/HEAD, got {normalized_methods} (ADR 0009)"
+            )
+
+    # excluded_paths：可选；若提供须为字符串清单。
+    excluded_paths = data.get("excluded_paths", [])
+    if excluded_paths is not None:
+        if not isinstance(excluded_paths, list) or not all(
+            isinstance(p, str) for p in excluded_paths
+        ):
+            raise ValueError(
+                f"Authorization record JSON at '{target}' excluded_paths must be a "
+                "list of strings"
+            )
+
     return CanaryAuthorizationRecord(
         authorization_id=data["authorization_id"],
         target_domain=data["target_domain"],
         authorized_by=data["authorized_by"],
+        approved_by=data["approved_by"],
+        # 时间戳仅做格式校验（_AUTH_REQUIRED_TIMESTAMP_FIELDS 循环），存储原始字符串；
+        # 生效窗口由 RoEEnforcementGate 二次解析，存储格式不影响功能。
+        approved_at=data["approved_at"],
         authorized_at=data["authorized_at"],
         valid_until=data["valid_until"],
+        approval_reference=data["approval_reference"],
+        scope_statement=data["scope_statement"],
+        operator_identity=operator_identity,
         engagement_type=engagement_type,
-        allow_destructive=data.get("allow_destructive", False),
+        allow_destructive=bool(data.get("allow_destructive", False)),
         notes=data.get("notes", ""),
         # 显式授权的子域名清单（可选）：缺失时默认为空集合，不隐式授权任何子域。
         # 其类型/格式/根域归属由 CanaryAuthorizationRecord.__post_init__ 严格校验。
         authorized_subdomains=data.get("authorized_subdomains", []),
+        allowed_methods=normalized_methods,
+        excluded_paths=list(excluded_paths) if excluded_paths else [],
     )
 
 

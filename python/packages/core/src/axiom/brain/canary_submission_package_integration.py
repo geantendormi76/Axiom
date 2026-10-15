@@ -40,6 +40,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from axiom.ast.models import EndpointIR  # Gap 1：由真实 finding.endpoint_refs 解析端点身份
 from axiom.reporting.models import BountySubmissionPackage  # 复用既有 package engine（Phase 11-N 允许）
 from axiom.brain.canary_submission_preparation_integration import (  # 复用 Phase 11-M 提交准备结果契约
     SUBMISSION_PREPARATION_READY_STATUS,
@@ -105,23 +106,30 @@ class CanarySubmissionPackageBoundary:
             return self._block(
                 f"{_NOT_READY_REASON}: {getattr(preparation_result, 'preparation_status', '')}"
             )
-        # 复用既有 BountySubmissionPackage package engine（不重新设计）：
-        # 由上游准备结果确定性装配，仅透传 evidence_id / target_identity / scope。
-        package = BountySubmissionPackage(
-            title=f"Canary Submission Package for {getattr(preparation_result, 'evidence_id', '')}",
-            severity="HIGH",
-            asset=str(getattr(preparation_result, "evidence_id", "")),
-            endpoint=str(getattr(preparation_result, "target_identity", "")),
-            attack_class="authorization",
-            root_cause=str(getattr(preparation_result, "reason", "") or "Canary submission package prepared"),
-            poc_code="",
-            step_by_step_poc=[],
-            security_impact="Canary submission package assembled from verified preparation result.",
-            remediation="Implement strict tenant ownership and access control verification before resolving object identifiers.",
-            evidence_summary=f"Evidence references: {getattr(preparation_result, 'evidence_id', '')}",
-            target_scope=str(getattr(preparation_result, "scope", "")),
-            trace=[],
-        )
+        # Gap 1：上游准备结果携带真实 FindingRecord 时，复用既有 BountySubmissionPackage
+        # compose_from_finding（frozen dataclass / Fail-Closed / duck typing）装配真实提交包，
+        # 保留真实 PoC / program trace / evidence_refs / 标题 / 根因 / 严重性 / 修复建议。
+        # 不重新生成或改写证据、不伪造数据；缺失字段由 compose_from_finding 按契约降级。
+        finding = getattr(preparation_result, "finding", None)
+        if finding is not None:
+            package = self._compose_from_finding(finding, str(getattr(preparation_result, "scope", "")))
+        else:
+            # 既有占位装配（向后兼容）：无真实 finding 时保持占位内容。
+            package = BountySubmissionPackage(
+                title=f"Canary Submission Package for {getattr(preparation_result, 'evidence_id', '')}",
+                severity="HIGH",
+                asset=str(getattr(preparation_result, "evidence_id", "")),
+                endpoint=str(getattr(preparation_result, "target_identity", "")),
+                attack_class="authorization",
+                root_cause=str(getattr(preparation_result, "reason", "") or "Canary submission package prepared"),
+                poc_code="",
+                step_by_step_poc=[],
+                security_impact="Canary submission package assembled from verified preparation result.",
+                remediation="Implement strict tenant ownership and access control verification before resolving object identifiers.",
+                evidence_summary=f"Evidence references: {getattr(preparation_result, 'evidence_id', '')}",
+                target_scope=str(getattr(preparation_result, "scope", "")),
+                trace=[],
+            )
         return CanarySubmissionPackage(
             evidence_id=str(getattr(preparation_result, "evidence_id", "")),
             target_identity=str(getattr(preparation_result, "target_identity", "")),
@@ -129,6 +137,34 @@ class CanarySubmissionPackageBoundary:
             package_status=SUBMISSION_PACKAGE_READY,
             package=package,
             reason="canary submission package prepared for existing authorized preparation result",
+        )
+
+    # ------------------------------------------------------------------
+    # Gap 1：由真实 FindingRecord 复用既有 BountySubmissionPackage.compose_from_finding
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _compose_from_finding(finding: Any, target_scope: str) -> BountySubmissionPackage:
+        """由真实 Finding 装配 BountySubmissionPackage（复用既有 compose_from_finding）。
+
+        endpoint 身份由 finding.endpoint_refs[0] 解析（非重新生成）；缺失 endpoint_refs 时
+        回退到 target_scope，保持 Fail-Closed 语义而非伪造端点。
+        """
+        ep_str = ""
+        refs = getattr(finding, "endpoint_refs", None)
+        if refs:
+            ep_str = str(refs[0])
+        parts = ep_str.split(":", 1) if ep_str else []
+        method = parts[0] if len(parts) == 2 else "GET"
+        path = parts[1] if len(parts) == 2 else ep_str
+        endpoint = EndpointIR(
+            method=method,
+            path=path,
+            endpoint_id=ep_str or f"{method}:/",
+        )
+        return BountySubmissionPackage.compose_from_finding(
+            finding=finding,
+            endpoint=endpoint,
+            target_scope=target_scope,
         )
 
     # ------------------------------------------------------------------

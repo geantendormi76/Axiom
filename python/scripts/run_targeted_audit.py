@@ -215,9 +215,9 @@ def build_submission_handoff_results(
                 fresh_confirmation=confirmation,
             )
         )
-        # 11-M：合法 prepare_submission（含 Task 28 独立复验硬门控）。
+        # 11-M：合法 prepare_submission（含 Task 28 独立复验硬门控；Gap 1 透传真实 finding）。
         preparation_result = controller.prepare_canary_submission_preparation(
-            CanarySubmissionPreparationRequest(verification_receipt=receipt)
+            CanarySubmissionPreparationRequest(verification_receipt=receipt, finding=f)
         )
         # 不变量（Task 28）：preparation 未就绪（fresh 门控 BLOCK）→ 阻断该 Finding 草稿，
         # 不生成 READY Package、不进入交接、不回退、不伪造。
@@ -268,10 +268,25 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "approval; the standard authorization record input cannot self-grant "
             "destructive permission"
         )
-    # 只读优先策略：auth_record is None 或 allow_destructive=False → 只读集合，不含 DELETE。
-    allowed_methods = ["GET", "POST", "PUT"]
+    # 运行时范围参数由已校验的授权记录决定，与正式外部目标授权契约对齐：
+    # - allowed_methods：READ_ONLY_CANARY 记录已（加载器）保证为 GET/HEAD 子集
+    #   (ADR 0009)；无记录（本地回环/未授权）保留原有安全默认。
+    # - excluded_paths / included_subdomains：透传至 ResearchScope，供 RoE 门禁精确匹配。
+    if auth_record is not None:
+        allowed_methods = [
+            m.upper().strip() for m in auth_record.allowed_methods
+        ] or ["GET", "HEAD"]
+        excluded_paths = list(auth_record.excluded_paths)
+        included_subdomains = list(auth_record.authorized_subdomains)
+    else:
+        # 无授权记录（本地回环/未授权）：保留原有安全默认。
+        allowed_methods = ["GET", "POST", "PUT"]
+        excluded_paths = []
+        included_subdomains = []
     scope = ResearchScope(
         target_domain=target_domain,
+        included_subdomains=included_subdomains,
+        excluded_paths=excluded_paths,
         allowed_methods=allowed_methods,
         authorization_record=auth_record,
     )
