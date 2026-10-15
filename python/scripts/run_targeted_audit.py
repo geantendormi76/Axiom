@@ -32,7 +32,9 @@ from axiom.brain.scope import (  # noqa: F401
 )
 from axiom.brain.research_loop import ResearchLoopConfig, ResearchLoopContext, run_research_loop
 from axiom.findings.models import (
+    Candidate,
     CandidateFingerprint,
+    CandidateStatus,
     CanonicalFactors,
     ExecutionRecord,
     FindingRecord,
@@ -94,6 +96,7 @@ from axiom.brain.canary_submission_review_handoff_integration import (
     CanarySubmissionReviewHandoffRequest,
 )
 from axiom.tools.transport import HttpTransport
+from axiom.verifier.candidate_verification import verify_candidate_poc
 from axiom.verifier.fresh_verifier import (
     FreshSandboxVerifier,
     PoCSpecification,
@@ -398,12 +401,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     missing_control="missing_access_control",
                 ))
 
-                task_finding = FindingRecord(
-                    finding_id=f"FINDING-{task_id}",
-                    verdict=Verdict.NEEDS_VALIDATION,
-                    fingerprint=fp.value,
+                # Task 35: 先构造真实 Candidate（携带完整 fingerprint / evidence_refs /
+                # endpoint_refs / trace），经 Task 34 真实验证入口 verify_candidate_poc()
+                # 将验证尝试与原 Candidate、PoC、Endpoint 和证据引用关联，保留完整
+                # fingerprint、evidence_id、artifact SHA-256 与验证来源。
+                candidate = Candidate(
+                    fingerprint=fp,
                     title=f"Access Control Bypass on {endpoint.endpoint_id}",
                     description=f"Automated probe breached security boundary via {applied.variant_id}",
+                    claimed_root_cause="Authentication boundary defeated by variant transformation",
                     endpoint_refs=[endpoint.endpoint_id],
                     evidence_refs=[loop_res.evidence_chain.chain_id],
                     trace=[TraceStep(
@@ -413,21 +419,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
                         scope=endpoint.call_signature or "handler",
                         description="Physical network bypass verified",
                     )],
-                    execution=ExecutionRecord(
-                        status_code=cand_obs.status_code,
-                        method=applied.method,
-                        url=applied.url,
-                        response_summary=cand_obs.body_preview[:200],
-                    ),
-                    remediation=Remediation(
-                        summary="Enforce strict authorization validation",
-                        guidance="Verify user/tenant context before serving protected resources",
-                    ),
-                    poc_code=loop_res.evidence_chain.poc_code,
-                    unresolved_blocker="Pending independent fresh verification",
+                    status=CandidateStatus.VALIDATING,
                 )
 
-                # 双盲纯净隔离复验 (Fresh Verification)
                 poc_spec = PoCSpecification(
                     poc_type=PoCType.CURL,
                     method=applied.method,
@@ -447,12 +441,29 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     )
                 )
 
-                v_res = fresh_verifier.verify_poc(poc=poc_spec, invariant=target_inv, endpoint=endpoint)
-                if v_res.is_reproduced:
+                # Task 35: 真实验证尝试（保留完整 fingerprint / evidence_id /
+                # artifact SHA-256 / 验证来源）。复现确凿才继续，否则 Fail-Closed。
+                attempt = verify_candidate_poc(
+                    candidate=candidate,
+                    poc=poc_spec,
+                    invariant=target_inv,
+                    endpoint=endpoint,
+                    verifier=fresh_verifier,
+                )
+
+                # 不因 REPRODUCED 就跳过独立验证 / 晋级 / 证据门禁：仅当真实复现时，
+                # 经独立复核法官签署 + PromotionGate 单一晋级边跃迁至 CONFIRMED。
+                if attempt.is_reproduced:
                     # 独立复核法官签署因果事实 (originator 与 verifier 身份严格分立)
                     v_sign = independent_verifier.verify(
-                        finding=task_finding,
+                        finding_candidate=candidate,
                         originator_id="hunter-loop-agent",
+                    )
+                    # 由 Candidate 生成 NEEDS_VALIDATION Finding，携带独立验证依据
+                    task_finding = candidate.to_finding_record(
+                        run_id=run_id,
+                        poc_code=loop_res.evidence_chain.poc_code,
+                        verification_summary=v_sign,
                     )
                     # 单一晋级边：唯一允许产生 CONFIRMED 的合法跃迁入口
                     task_finding = PromotionGate.promote(
@@ -461,10 +472,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
                         severity=Severity.HIGH,
                         root_cause="Authentication boundary defeated by variant transformation",
                     )
-                    # Task 28：捕获真实 FreshVerificationResult（来自实际 verifier 输出），
-                    # 按 finding fingerprint 绑定，供生产交接接线经 11-K -> 11-L -> 11-M
-                    # 契约链硬门控消费。
-                    fresh_findings[task_finding.fingerprint] = v_res
+                    # 完整确认发现需携带修复指引，供赏金资格核验 (7-Question Q7) 与提交包消费。
+                    task_finding.remediation = Remediation(
+                        summary="Add tenant ownership check on object identifier resolution",
+                        guidance="Validate request.tenant_id == resource.owner_id before resolving object identifiers",
+                    )
+                    # Task 28 + Task 35: 捕获真实 FreshVerificationResult（来自 Task 34
+                    # attempt.verification，含 content_hash = artifact SHA-256），按 finding
+                    # fingerprint 绑定，供生产交接接线经 11-K -> 11-L -> 11-M 契约链硬门控消费。
+                    fresh_findings[task_finding.fingerprint] = attempt.verification
                     unit.status = CoverageStatus.COVERED
 
                     bounty_res = BountyEligibilityGate.evaluate(
@@ -474,6 +490,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     )
                     if bounty_res.is_eligible:
                         known_bounty_fps.add(task_finding.fingerprint)
+                else:
+                    # 未复现 / INCONCLUSIVE / BLOCKED：不晋级、不打包为已确认 Finding
+                    #（Candidate.status 保持不变，不伪造晋级）。
+                    unit.status = CoverageStatus.CANDIDATE
 
                 findings.append(task_finding)
             else:
