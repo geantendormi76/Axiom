@@ -528,19 +528,6 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_finding_promotion(candidate_ref)
 
-    def prepare_canary_finding_promotion(self, request: Any) -> Any:
-        """canary finding promotion 集成边界：FindingCandidateRef -> CanaryFindingPromotionResult
-        （CanaryFindingPromotionAdapter.promote_candidate 契约，委托 RuntimeBoundary，复用已有 FindingPromotionBoundary）。
-
-        PROMOTION_READY != Finding：只产生裁决，不创建真实 Finding。
-        Controller -> RuntimeBoundary -> CanaryFindingPromotionAdapter -> FindingPromotionBoundary
-        （Controller 不直接 import canary_finding_promotion_integration 模块，避免反向/旁路依赖；
-        不直接调用 promotion boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触发 Live Canary；不修改 EvidenceBinding）。
-        """
-        return self._runtime_boundary.prepare_canary_finding_promotion(request)
-
     def prepare_promotion_handoff(self, promotion_decision: Any) -> Any:
         """finding promotion 交接：FindingPromotionDecision → PromotionHandoffRef
         （FindingPromotionHandoffBoundary 契约，委托 RuntimeBoundary）。
@@ -554,19 +541,6 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_handoff(promotion_decision)
 
-    def prepare_canary_finding_promotion_handoff(self, request: Any) -> Any:
-        """canary finding promotion 交接集成边界：FindingPromotionDecision -> CanaryFindingPromotionHandoffResult
-        （CanaryFindingPromotionHandoffAdapter.handoff 契约，委托 RuntimeBoundary，复用已有 FindingPromotionHandoffBoundary）。
-
-        handoff 只是交接引用（PromotionHandoffRef），不执行真实晋级。
-        Controller -> RuntimeBoundary -> CanaryFindingPromotionHandoffAdapter -> FindingPromotionHandoffBoundary
-        （Controller 不直接 import canary_finding_promotion_handoff_integration 模块，避免反向/旁路依赖；
-        不直接调用 handoff boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触发 Live Canary；不修改 EvidenceBinding）。
-        """
-        return self._runtime_boundary.prepare_canary_finding_promotion_handoff(request)
-
     def prepare_promotion_readiness(self, handoff_ref: Any) -> Any:
         """promotion readiness 就绪性校验：PromotionHandoffRef → PromotionReadinessReceipt
         （PromotionReadinessValidator 契约，委托 RuntimeBoundary）。
@@ -579,19 +553,6 @@ class CanaryController:
         不进入 Bounty Submission；不读取 filesystem；不触发 real canary）。
         """
         return self._runtime_boundary.prepare_promotion_readiness(handoff_ref)
-
-    def prepare_canary_promotion_readiness(self, request: Any) -> Any:
-        """canary promotion readiness 集成边界：PromotionHandoffRef -> CanaryPromotionReadinessResult
-        （CanaryPromotionReadinessAdapter.evaluate 契约，委托 RuntimeBoundary，复用已有 PromotionReadinessValidator）。
-
-        readiness 只是就绪性校验（PromotionReadinessReceipt），不执行真实晋级。
-        Controller -> RuntimeBoundary -> CanaryPromotionReadinessAdapter -> PromotionReadinessValidator
-        （Controller 不直接 import canary_promotion_readiness_integration 模块，避免反向/旁路依赖；
-        不直接调用 readiness boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触发 real canary；不修改 EvidenceBinding）。
-        """
-        return self._runtime_boundary.prepare_canary_promotion_readiness(request)
 
     def prepare_promotion_pipeline(self, receipt: Any) -> Any:
         """existing promotion pipeline 连接契约：PromotionReadinessReceipt → PromotionPipelineResult
@@ -607,19 +568,6 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_pipeline(receipt)
 
-    def prepare_canary_promotion_pipeline(self, request: Any) -> Any:
-        """canary promotion pipeline 集成边界：PromotionReadinessReceipt -> CanaryPromotionPipelineResult
-        （CanaryPromotionPipelineAdapter.evaluate 契约，委托 RuntimeBoundary，复用已有 PromotionPipelineAdapter）。
-
-        pipeline 只是连接契约（PromotionPipelineResult），不执行真实晋级。
-        Controller -> RuntimeBoundary -> CanaryPromotionPipelineAdapter -> PromotionPipelineAdapter
-        （Controller 不直接 import canary_promotion_pipeline_integration 模块，避免反向/旁路依赖；
-        不直接调用 pipeline boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触碰真实 Canary；不修改 EvidenceBinding）。
-        """
-        return self._runtime_boundary.prepare_canary_promotion_pipeline(request)
-
     def prepare_promotion_pipeline_execution(self, pipeline_result: Any) -> Any:
         """promotion pipeline execution 受控执行调用边界：PromotionPipelineResult →
         PromotionPipelineExecutionResult（PromotionPipelineExecutionAdapter 契约，委托 RuntimeBoundary）。
@@ -633,20 +581,6 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_promotion_pipeline_execution(pipeline_result)
 
-    def prepare_canary_promotion_pipeline_execution(self, request: Any) -> Any:
-        """canary promotion pipeline execution 集成边界：CanaryPromotionPipelineExecutionRequest →
-        CanaryPromotionPipelineExecutionResult（CanaryPromotionPipelineExecutionAdapter.execute 契约，
-        委托 RuntimeBoundary，复用已有 PromotionPipelineExecutionAdapter）。
-
-        execution 只是连接契约（PromotionPipelineExecutionResult），不执行真实晋级。
-        Controller -> RuntimeBoundary -> CanaryPromotionPipelineExecutionAdapter -> PromotionPipelineExecutionAdapter
-        （Controller 不直接 import canary_promotion_pipeline_execution_integration 模块，避免反向/旁路依赖；
-        不直接调用 execution boundary；不既接 PromotionGate.promote() / IndependentVerifier.verify()；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不提交 bounty；不触碰 real Canary；不读取 filesystem）。
-        """
-        return self._runtime_boundary.prepare_canary_promotion_pipeline_execution(request)
-
     def prepare_promotion_execution_handoff(self, execution_result: Any) -> Any:
         """promotion execution handoff 交接凭证：PromotionPipelineExecutionResult → PromotionExecutionReceipt
         （PromotionExecutionHandoffBoundary 契约，委托 RuntimeBoundary）。
@@ -659,20 +593,6 @@ class CanaryController:
         不提交 bounty；不访问真实目标；不触碰 real canary；不读取 filesystem）。
         """
         return self._runtime_boundary.prepare_promotion_execution_handoff(execution_result)
-
-    def prepare_canary_promotion_execution_receipt(self, request: Any) -> Any:
-        """canary promotion execution receipt 集成边界：CanaryPromotionExecutionReceiptRequest →
-        CanaryPromotionExecutionReceiptResult（CanaryPromotionExecutionReceiptAdapter.create_receipt 契约，
-        委托 RuntimeBoundary，复用已有 PromotionExecutionHandoffBoundary）。
-
-        receipt 只是进入执行阶段前的凭证契约（PromotionExecutionReceipt），不执行真实晋级。
-        Controller -> RuntimeBoundary -> CanaryPromotionExecutionReceiptAdapter -> PromotionExecutionHandoffBoundary
-        （Controller 不直接 import canary_promotion_execution_receipt_integration 模块，避免反向/旁路依赖；
-        不直接调用 receipt boundary；不既接 PromotionGate.promote() / IndependentVerifier.verify()；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不提交 bounty；不触碰 real Canary；不读取 filesystem）。
-        """
-        return self._runtime_boundary.prepare_canary_promotion_execution_receipt(request)
 
     def prepare_human_authorization(self, execution_receipt: Any, authorized: bool = False) -> Any:
         """human authorization 人工授权边界：PromotionExecutionReceipt → HumanAuthorizationDecision
@@ -715,20 +635,6 @@ class CanaryController:
         """
         return self._runtime_boundary.prepare_real_promotion_execution(authorization_decision)
 
-    def prepare_canary_real_promotion_execution(self, request: Any) -> Any:
-        """canary real promotion execution 集成边界：CanaryRealPromotionExecutionRequest →
-        CanaryRealPromotionExecutionResult（CanaryRealPromotionExecutionAdapter.execute 契约，
-        委托 RuntimeBoundary，复用已有 RealPromotionExecutionAdapter）。
-
-        execution 只是真实晋级前的就绪连接契约（RealPromotionExecutionResult），不执行真实晋级、不创建真实 Finding。
-        Controller -> RuntimeBoundary -> CanaryRealPromotionExecutionAdapter -> RealPromotionExecutionAdapter
-        （Controller 不直接 import canary_real_promotion_execution_integration 模块，避免反向/旁路依赖；
-        不直接调用 real promotion adapter；不既接 PromotionGate.promote() / IndependentVerifier.verify()；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不调用 bounty API；不触碰 real Canary；不读取 filesystem）。
-        """
-        return self._runtime_boundary.prepare_canary_real_promotion_execution(request)
-
     def execute_real_promotion(self, authorization_decision: Any) -> Any:
         """real promotion execution 真实执行调用边界：HumanAuthorizationDecision → RealPromotionExecutionReceipt
         （RealPromotionExecutionExecutor 契约，委托 RuntimeBoundary）。
@@ -741,20 +647,6 @@ class CanaryController:
         不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
         """
         return self._runtime_boundary.execute_real_promotion(authorization_decision)
-
-    def prepare_canary_real_promotion_execution_receipt(self, request: Any) -> Any:
-        """canary real promotion execution receipt 集成边界：CanaryRealPromotionExecutionReceiptRequest →
-        CanaryRealPromotionExecutionReceiptResult（CanaryRealPromotionExecutionReceiptAdapter.create_receipt 契约，
-        委托 RuntimeBoundary，复用已有 RealPromotionExecutionExecutor（仅作为 dependency availability gate））。
-
-        receipt 只是真实执行调用前的回执连接契约（RealPromotionExecutionReceipt），不触发真实执行、不创建真实 Finding。
-        Controller -> RuntimeBoundary -> CanaryRealPromotionExecutionReceiptAdapter -> RealPromotionExecutionExecutor
-        （Controller 不直接 import canary_real_promotion_execution_receipt_integration 模块，避免反向/旁路依赖；
-        不直接调用 receipt adapter；不既接 PromotionGate.promote() / IndependentVerifier.verify()；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不访问 Bounty Submission；不触碰 real Canary；不读取 filesystem）。
-        """
-        return self._runtime_boundary.prepare_canary_real_promotion_execution_receipt(request)
 
     def prepare_authorized_canary(self, real_promotion_execution_result: Any) -> Any:
         """authorized canary 授权准备边界：RealPromotionExecutionResult → CanaryAuthorizationReceipt

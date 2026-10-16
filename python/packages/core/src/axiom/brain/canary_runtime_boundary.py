@@ -125,51 +125,27 @@ from axiom.brain.canary_finding_promotion import (  # noqa: F401
     FindingPromotionDecision,
     FindingPromotionBoundary,
 )
-from axiom.brain.canary_finding_promotion_integration import (  # noqa: F401
-    CanaryFindingPromotionResult,
-    CanaryFindingPromotionAdapter,
-)
 from axiom.brain.canary_finding_promotion_handoff import (  # noqa: F401
     PromotionHandoffRef,
     FindingPromotionHandoffBoundary,
-)
-from axiom.brain.canary_finding_promotion_handoff_integration import (  # noqa: F401
-    CanaryFindingPromotionHandoffResult,
-    CanaryFindingPromotionHandoffAdapter,
 )
 from axiom.brain.canary_promotion_readiness import (  # noqa: F401
     PromotionReadinessReceipt,
     PromotionReadinessValidator,
 )
-from axiom.brain.canary_promotion_readiness_integration import (  # noqa: F401
-    CanaryPromotionReadinessResult,
-    CanaryPromotionReadinessAdapter,
-)
 from axiom.brain.canary_promotion_pipeline_adapter import (  # noqa: F401
     PromotionPipelineResult,
     PromotionPipelineAdapter,
 )
-from axiom.brain.canary_promotion_pipeline_integration import (  # noqa: F401
-    CanaryPromotionPipelineResult,
-    CanaryPromotionPipelineAdapter,
-)
+
 from axiom.brain.canary_promotion_pipeline_execution import (  # noqa: F401
     EXECUTION_BLOCKED,
     PromotionPipelineExecutionResult,
     PromotionPipelineExecutionAdapter,
 )
-from axiom.brain.canary_promotion_pipeline_execution_integration import (  # noqa: F401
-    CanaryPromotionPipelineExecutionAdapter,
-    CanaryPromotionPipelineExecutionResult,
-)
 from axiom.brain.canary_promotion_execution_handoff import (  # noqa: F401
     PromotionExecutionReceipt,
     PromotionExecutionHandoffBoundary,
-)
-from axiom.brain.canary_promotion_execution_receipt_integration import (  # noqa: F401
-    RECEIPT_BLOCKED,
-    CanaryPromotionExecutionReceiptAdapter,
-    CanaryPromotionExecutionReceiptResult,
 )
 from axiom.brain.canary_human_authorization import (  # noqa: F401
     HumanAuthorizationDecision,
@@ -185,21 +161,9 @@ from axiom.brain.canary_real_promotion_execution import (  # noqa: F401
     RealPromotionExecutionResult,
     RealPromotionExecutionAdapter,
 )
-from axiom.brain.canary_real_promotion_execution_integration import (  # noqa: F401
-    REAL_PROMOTION_EXECUTION_BLOCKED,
-    REAL_PROMOTION_EXECUTION_READY,
-    CanaryRealPromotionExecutionAdapter,
-    CanaryRealPromotionExecutionResult,
-)
 from axiom.brain.canary_real_promotion_executor import (  # noqa: F401
     RealPromotionExecutionReceipt,
     RealPromotionExecutionExecutor,
-)
-from axiom.brain.canary_real_promotion_execution_receipt_integration import (  # noqa: F401
-    RECEIPT_BLOCKED,
-    RECEIPT_READY,
-    CanaryRealPromotionExecutionReceiptAdapter,
-    CanaryRealPromotionExecutionReceiptResult,
 )
 from axiom.brain.canary_authorized_config import (  # noqa: F401
     CANARY_AUTHORIZATION_READY,
@@ -328,23 +292,15 @@ class CanaryRuntimeBoundary:
         "_finding_projection_boundary",
         "_canary_finding_projection_adapter",
         "_finding_promotion_boundary",
-        "_canary_finding_promotion_adapter",
         "_finding_promotion_handoff_boundary",
-        "_canary_finding_promotion_handoff_adapter",
         "_promotion_readiness_validator",
-        "_canary_promotion_readiness_adapter",
         "_promotion_pipeline_adapter",
-        "_canary_promotion_pipeline_adapter",
         "_promotion_pipeline_execution_adapter",
-        "_canary_promotion_pipeline_execution_adapter",
         "_promotion_execution_handoff_boundary",
-        "_canary_promotion_execution_receipt_adapter",
         "_human_authorization_boundary",
         "_canary_human_authorization_adapter",
         "_real_promotion_execution_adapter",
-        "_canary_real_promotion_execution_adapter",
         "_real_promotion_execution_executor",
-        "_canary_real_promotion_execution_receipt_adapter",
         "_authorized_canary_boundary",
         "_canary_authorized_canary_adapter",
         "_execution_preparation_boundary",
@@ -384,23 +340,15 @@ class CanaryRuntimeBoundary:
         finding_projection_boundary: Optional[FindingProjectionBoundary] = None,
         canary_finding_projection_adapter: Optional[CanaryFindingProjectionAdapter] = None,
         finding_promotion_boundary: Optional[FindingPromotionBoundary] = None,
-        canary_finding_promotion_adapter: Optional[CanaryFindingPromotionAdapter] = None,
         finding_promotion_handoff_boundary: Optional[FindingPromotionHandoffBoundary] = None,
-        canary_finding_promotion_handoff_adapter: Optional[CanaryFindingPromotionHandoffAdapter] = None,
         promotion_readiness_validator: Optional[PromotionReadinessValidator] = None,
-        canary_promotion_readiness_adapter: Optional[CanaryPromotionReadinessAdapter] = None,
         promotion_pipeline_adapter: Optional[PromotionPipelineAdapter] = None,
-        canary_promotion_pipeline_adapter: Optional[CanaryPromotionPipelineAdapter] = None,
         promotion_pipeline_execution_adapter: Optional[PromotionPipelineExecutionAdapter] = None,
-        canary_promotion_pipeline_execution_adapter: Optional[CanaryPromotionPipelineExecutionAdapter] = None,
         promotion_execution_handoff_boundary: Optional[PromotionExecutionHandoffBoundary] = None,
-        canary_promotion_execution_receipt_adapter: Optional[CanaryPromotionExecutionReceiptAdapter] = None,
         human_authorization_boundary: Optional[HumanAuthorizationBoundary] = None,
         canary_human_authorization_adapter: Optional[CanaryHumanAuthorizationAdapter] = None,
         real_promotion_execution_adapter: Optional[RealPromotionExecutionAdapter] = None,
-        canary_real_promotion_execution_adapter: Optional[CanaryRealPromotionExecutionAdapter] = None,
         real_promotion_execution_executor: Optional[RealPromotionExecutionExecutor] = None,
-        canary_real_promotion_execution_receipt_adapter: Optional[CanaryRealPromotionExecutionReceiptAdapter] = None,
         authorized_canary_boundary: Optional[AuthorizedCanaryPreparationBoundary] = None,
         canary_authorized_canary_adapter: Optional[CanaryAuthorizedCanaryAdapter] = None,
         execution_preparation_boundary: Optional[CanaryExecutionPreparationBoundary] = None,
@@ -513,21 +461,18 @@ class CanaryRuntimeBoundary:
         # 不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
         # 缺省 None -> prepare_finding_promotion Fail-Closed Block。
         self._finding_promotion_boundary = finding_promotion_boundary
-        self._canary_finding_promotion_adapter = canary_finding_promotion_adapter
         # 可选 finding promotion handoff boundary（FindingPromotionDecision →
         # PromotionHandoffRef，只建交接引用（PROMOTION_READY != Finding），不既接 PromotionGate；
         # 不既接 IndependentVerifier；不创建真实 Finding / 不调用 FindingStore；不进入
         # Bounty Submission；不读取 filesystem；不触发 Live Canary；不修改 EvidenceBinding）；
         # 缺省 None -> prepare_promotion_handoff Fail-Closed Block。
         self._finding_promotion_handoff_boundary = finding_promotion_handoff_boundary
-        self._canary_finding_promotion_handoff_adapter = canary_finding_promotion_handoff_adapter
         # 可选 promotion readiness validator（PromotionHandoffRef → PromotionReadinessReceipt，
         # 只建就绪性收据（PROMOTION_READY != Finding），不既接 PromotionGate / IndependentVerifier；
         # 不创建真实 Finding / 不调用 FindingStore；不既接 EvidenceBinding；不进入 Bounty
         # Submission；不读取 filesystem；不触发 real canary）；缺省 None -> prepare_promotion_readiness
         # Fail-Closed Block。
         self._promotion_readiness_validator = promotion_readiness_validator
-        self._canary_promotion_readiness_adapter = canary_promotion_readiness_adapter
         # 可选 existing promotion pipeline adapter（PromotionReadinessReceipt → PromotionPipelineResult，
         # 只建立连接契约（pipeline_status ∈ {PIPELINE_READY, PIPELINE_UNAVAILABLE}），不既接
         # PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
@@ -538,7 +483,6 @@ class CanaryRuntimeBoundary:
         # persist()；不既接 EvidenceBinding；不调用 bounty API；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_pipeline Fail-Closed Block。
         self._promotion_pipeline_adapter = promotion_pipeline_adapter
-        self._canary_promotion_pipeline_adapter = canary_promotion_pipeline_adapter
         # 可选 promotion pipeline execution adapter（PromotionPipelineResult → PromotionPipelineExecutionResult，
         # 受控执行调用边界（execution_status ∈ {EXECUTION_ALLOWED, BLOCK}），只判断执行是否允许、不执行真实
         # 晋级、不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
@@ -549,7 +493,6 @@ class CanaryRuntimeBoundary:
         # persist()；不既接 EvidenceBinding；不提交 bounty；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_pipeline_execution Fail-Closed Block。
         self._promotion_pipeline_execution_adapter = promotion_pipeline_execution_adapter
-        self._canary_promotion_pipeline_execution_adapter = canary_promotion_pipeline_execution_adapter
         # 可选 promotion execution handoff boundary（PromotionPipelineExecutionResult → PromotionExecutionReceipt，
         # 只建立进入执行阶段前的 receipt contract（handoff_status ∈ {HANDOFF_READY, BLOCK}），不执行真实晋级、
         # 不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不 persist()；
@@ -560,7 +503,6 @@ class CanaryRuntimeBoundary:
         # 不既接 EvidenceBinding；不提交 bounty；不访问真实目标；不触碰真实 Canary；不读取 filesystem）；
         # 缺省 None -> prepare_promotion_execution_handoff Fail-Closed Block。
         self._promotion_execution_handoff_boundary = promotion_execution_handoff_boundary
-        self._canary_promotion_execution_receipt_adapter = canary_promotion_execution_receipt_adapter
         # 可选 human authorization boundary（PromotionExecutionReceipt → HumanAuthorizationDecision，
         # 人工授权边界（status ∈ {AUTHORIZATION_GRANTED, AUTHORIZATION_BLOCKED, BLOCK}），只判断是否已获人工授权、
         # 不执行真实晋级、不既接 PromotionGate / IndependentVerifier 原语、不创建真实 Finding / 不调用 FindingStore / 不
@@ -581,7 +523,6 @@ class CanaryRuntimeBoundary:
         # 不访问真实目标；不触碰真实 Canary；不读取 filesystem；PromotionGate 仅通过依赖注入引用；
         # 缺省 None -> prepare_real_promotion_execution Fail-Closed Block。
         self._real_promotion_execution_adapter = real_promotion_execution_adapter
-        self._canary_real_promotion_execution_adapter = canary_real_promotion_execution_adapter
         # 可选 real promotion execution executor（HumanAuthorizationDecision → RealPromotionExecutionReceipt，
         # 真实执行调用边界（execution_status ∈ {EXECUTION_ACCEPTED, BLOCK}），仅调用现有 PromotionGate.promote()
         # （唯一 Finding 晋级入口）、不复制 gate 逻辑、不直接创建 Finding / 不 persist() / 不访问 FindingStore；
@@ -589,7 +530,6 @@ class CanaryRuntimeBoundary:
         # 不读取 filesystem；PromotionGate 仅通过依赖注入引用；
         # 缺省 None -> prepare_real_promotion_execution Fail-Closed Block。
         self._real_promotion_execution_executor = real_promotion_execution_executor
-        self._canary_real_promotion_execution_receipt_adapter = canary_real_promotion_execution_receipt_adapter
         self._authorized_canary_boundary = authorized_canary_boundary
         self._canary_authorized_canary_adapter = canary_authorized_canary_adapter
         self._execution_preparation_boundary = execution_preparation_boundary
@@ -1181,34 +1121,6 @@ class CanaryRuntimeBoundary:
             return self._finding_promotion_block("no finding promotion boundary wired")
         return self._finding_promotion_boundary.evaluate(candidate_ref)
 
-    def prepare_canary_finding_promotion(self, request: Any) -> CanaryFindingPromotionResult:
-        """canary finding promotion 集成边界：FindingCandidateRef -> CanaryFindingPromotionResult
-        （CanaryFindingPromotionAdapter.promote_candidate 契约，复用已有 FindingPromotionBoundary）。
-
-        PROMOTION_READY != Finding：只产生裁决，不创建真实 Finding。
-        本阶段只连接已有 FindingPromotionBoundary：不新建 Finding model / 不直接 Finding() / 不直接 FindingStore。
-        依赖方向：RuntimeBoundary -> CanaryFindingPromotionAdapter -> FindingPromotionBoundary。
-        Controller 不直接 import canary_finding_promotion_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 promotion boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触发 Live Canary；不修改 EvidenceBinding）。
-
-        Fail-Closed：
-          - 未配 canary_finding_promotion_adapter → CanaryFindingPromotionResult(BLOCK)。
-          - request 缺失 / finding_candidate_ref 缺失 / candidate 无效 / decision 不可用 → BLOCK。
-        """
-        if self._canary_finding_promotion_adapter is None:
-            return self._canary_finding_promotion_block("no canary finding promotion adapter wired")
-        return self._canary_finding_promotion_adapter.promote_candidate(request)
-
-    def _canary_finding_promotion_block(self, reason: str) -> CanaryFindingPromotionResult:
-        """Fail-Closed：构造一个 BLOCK finding promotion 结果。"""
-        return CanaryFindingPromotionResult(
-            promotion_status="BLOCK",
-            finding_promotion_decision=None,
-            reason=reason,
-        )
-
     def _finding_promotion_block(self, reason: str) -> FindingPromotionDecision:
         """Fail-Closed：构造一个 BLOCK promotion 裁决。"""
         return FindingPromotionDecision(
@@ -1237,34 +1149,6 @@ class CanaryRuntimeBoundary:
             return self._finding_promotion_handoff_block("no finding promotion handoff boundary wired")
         return self._finding_promotion_handoff_boundary.evaluate(promotion_decision)
 
-    def prepare_canary_finding_promotion_handoff(self, request: Any) -> CanaryFindingPromotionHandoffResult:
-        """canary finding promotion 交接集成边界：FindingPromotionDecision -> CanaryFindingPromotionHandoffResult
-        （CanaryFindingPromotionHandoffAdapter.handoff 契约，复用已有 FindingPromotionHandoffBoundary）。
-
-        handoff 只是交接引用（PromotionHandoffRef），不执行真实晋级。
-        本阶段只连接已有 FindingPromotionHandoffBoundary：不新建 handoff 机制 / 不直接 Finding() / 不直接 FindingStore。
-        依赖方向：RuntimeBoundary -> CanaryFindingPromotionHandoffAdapter -> FindingPromotionHandoffBoundary。
-        Controller 不直接 import canary_finding_promotion_handoff_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 handoff boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触发 Live Canary；不修改 EvidenceBinding）。
-
-        Fail-Closed：
-          - 未配 canary_finding_promotion_handoff_adapter → CanaryFindingPromotionHandoffResult(BLOCK)。
-          - request 缺失 / finding_promotion_decision 缺失 / decision 无效 / handoff boundary 不可用 → BLOCK。
-        """
-        if self._canary_finding_promotion_handoff_adapter is None:
-            return self._canary_finding_promotion_handoff_block("no canary finding promotion handoff adapter wired")
-        return self._canary_finding_promotion_handoff_adapter.handoff(request)
-
-    def _canary_finding_promotion_handoff_block(self, reason: str) -> CanaryFindingPromotionHandoffResult:
-        """Fail-Closed：构造一个 BLOCK finding promotion 交接结果。"""
-        return CanaryFindingPromotionHandoffResult(
-            handoff_status="BLOCK",
-            promotion_handoff_ref=None,
-            reason=reason,
-        )
-
     def _finding_promotion_handoff_block(self, reason: str) -> PromotionHandoffRef:
         """Fail-Closed：构造一个 BLOCK 交接引用。"""
         return PromotionHandoffRef(
@@ -1291,34 +1175,6 @@ class CanaryRuntimeBoundary:
         if self._promotion_readiness_validator is None:
             return self._promotion_readiness_block("no promotion readiness validator wired")
         return self._promotion_readiness_validator.validate(handoff_ref)
-
-    def prepare_canary_promotion_readiness(self, request: Any) -> CanaryPromotionReadinessResult:
-        """canary promotion readiness 集成边界：PromotionHandoffRef -> CanaryPromotionReadinessResult
-        （CanaryPromotionReadinessAdapter.evaluate 契约，复用已有 PromotionReadinessValidator）。
-
-        readiness 只是就绪性校验（PromotionReadinessReceipt），不执行真实晋级。
-        本阶段只连接已有 PromotionReadinessValidator：不新建 readiness 引擎 / 不新建 receipt 生成器 / 不新建 approval 机制。
-        依赖方向：RuntimeBoundary -> CanaryPromotionReadinessAdapter -> PromotionReadinessValidator。
-        Controller 不直接 import canary_promotion_readiness_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 readiness boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触发 real canary；不修改 EvidenceBinding）。
-
-        Fail-Closed：
-          - 未配 canary_promotion_readiness_adapter → CanaryPromotionReadinessResult(BLOCK)。
-          - request 缺失 / promotion_handoff_ref 缺失 / handoff state 无效 / readiness boundary 不可用 → BLOCK。
-        """
-        if self._canary_promotion_readiness_adapter is None:
-            return self._canary_promotion_readiness_block("no canary promotion readiness adapter wired")
-        return self._canary_promotion_readiness_adapter.evaluate(request)
-
-    def _canary_promotion_readiness_block(self, reason: str) -> CanaryPromotionReadinessResult:
-        """Fail-Closed：构造一个 BLOCK promotion readiness 结果。"""
-        return CanaryPromotionReadinessResult(
-            readiness_status="BLOCK",
-            promotion_readiness_receipt=None,
-            reason=reason,
-        )
 
     def _promotion_readiness_block(self, reason: str) -> PromotionReadinessReceipt:
         """Fail-Closed：构造一个 BLOCK 就绪性收据。"""
@@ -1349,34 +1205,6 @@ class CanaryRuntimeBoundary:
             return self._promotion_pipeline_block("no promotion pipeline adapter wired")
         return self._promotion_pipeline_adapter.evaluate(receipt)
 
-    def prepare_canary_promotion_pipeline(self, request: Any) -> CanaryPromotionPipelineResult:
-        """canary promotion pipeline 集成边界：PromotionReadinessReceipt -> CanaryPromotionPipelineResult
-        （CanaryPromotionPipelineAdapter.evaluate 契约，复用已有 PromotionPipelineAdapter）。
-
-        pipeline 只是连接契约（PromotionPipelineResult），不执行真实晋级。
-        本阶段只连接已有 PromotionPipelineAdapter：不新建 pipeline 引擎 / 不新建 result 生成器 / 不新建 approval 机制。
-        依赖方向：RuntimeBoundary -> CanaryPromotionPipelineAdapter -> PromotionPipelineAdapter。
-        Controller 不直接 import canary_promotion_pipeline_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 pipeline boundary；不创建真实 Finding / 不调用 FindingStore / 不 persist()；
-        不既接 PromotionGate.promote()；不进入 Bounty Submission；不读取 filesystem；
-        不触碰真实 Canary；不修改 EvidenceBinding）。
-
-        Fail-Closed：
-          - 未配 canary_promotion_pipeline_adapter → CanaryPromotionPipelineResult(BLOCK)。
-          - request 缺失 / promotion_readiness_receipt 缺失 / receipt status 无效 / pipeline adapter 依赖不可用 → BLOCK。
-        """
-        if self._canary_promotion_pipeline_adapter is None:
-            return self._canary_promotion_pipeline_block("no canary promotion pipeline adapter wired")
-        return self._canary_promotion_pipeline_adapter.evaluate(request)
-
-    def _canary_promotion_pipeline_block(self, reason: str) -> CanaryPromotionPipelineResult:
-        """Fail-Closed：构造一个 BLOCK promotion pipeline 结果。"""
-        return CanaryPromotionPipelineResult(
-            pipeline_status="BLOCK",
-            promotion_pipeline_result=None,
-            reason=reason,
-        )
-
     def _promotion_pipeline_block(self, reason: str) -> PromotionPipelineResult:
         """Fail-Closed：构造一个 BLOCK 流水线结果。"""
         return PromotionPipelineResult(
@@ -1404,36 +1232,6 @@ class CanaryRuntimeBoundary:
             return self._promotion_pipeline_execution_block("no promotion pipeline execution adapter wired")
         return self._promotion_pipeline_execution_adapter.evaluate(pipeline_result)
 
-    def prepare_canary_promotion_pipeline_execution(
-        self, request: Any
-    ) -> CanaryPromotionPipelineExecutionResult:
-        """canary promotion pipeline execution 受控执行调用边界：CanaryPromotionPipelineExecutionRequest →
-        CanaryPromotionPipelineExecutionResult（复用已有 PromotionPipelineExecutionAdapter）。
-
-        本阶段是真实晋级前的最后一个受控边界：只判断执行是否允许，不执行真实晋级。
-        依赖方向：RuntimeBoundary → CanaryPromotionPipelineExecutionAdapter → PromotionPipelineExecutionAdapter。
-        Controller 不直接 import canary_promotion_pipeline_execution_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 execution adapter；不既接 PromotionGate / IndependentVerifier 原语；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不提交 bounty；不触碰 real canary；不读取 filesystem）。
-
-        Fail-Closed：
-          - request 缺失 → CanaryPromotionPipelineExecutionResult(BLOCK)。
-          - promotion_pipeline_result 缺失 / status != PIPELINE_READY → BLOCK。
-          - 未配 canary_promotion_pipeline_execution_adapter → BLOCK。
-        """
-        if self._canary_promotion_pipeline_execution_adapter is None:
-            return self._canary_promotion_pipeline_execution_block("no canary promotion pipeline execution adapter wired")
-        return self._canary_promotion_pipeline_execution_adapter.execute(request)
-
-    def _canary_promotion_pipeline_execution_block(self, reason: str) -> CanaryPromotionPipelineExecutionResult:
-        """canary promotion pipeline execution Fail-Closed：构造一个 BLOCK 执行结果。"""
-        return CanaryPromotionPipelineExecutionResult(
-            execution_status=EXECUTION_BLOCKED,
-            promotion_pipeline_execution_result=None,
-            reason=reason,
-        )
-
     def _promotion_pipeline_execution_block(self, reason: str) -> PromotionPipelineExecutionResult:
         """Fail-Closed：构造一个 BLOCK 执行结果。"""
         return PromotionPipelineExecutionResult(
@@ -1460,36 +1258,6 @@ class CanaryRuntimeBoundary:
         if self._promotion_execution_handoff_boundary is None:
             return self._promotion_execution_handoff_block("no promotion execution handoff boundary wired")
         return self._promotion_execution_handoff_boundary.evaluate(execution_result)
-
-    def prepare_canary_promotion_execution_receipt(
-        self, request: Any
-    ) -> CanaryPromotionExecutionReceiptResult:
-        """canary promotion execution receipt 凭证契约：CanaryPromotionExecutionReceiptRequest →
-        CanaryPromotionExecutionReceiptResult（复用已有 PromotionExecutionHandoffBoundary）。
-
-        本阶段不是执行真实 Promotion，只建立进入执行阶段前的 receipt contract。
-        依赖方向：RuntimeBoundary → CanaryPromotionExecutionReceiptAdapter → PromotionExecutionHandoffBoundary。
-        Controller 不直接 import canary_promotion_execution_receipt_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 receipt boundary；不既接 PromotionGate / IndependentVerifier 原语；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不提交 bounty；不触碰 real canary；不读取 filesystem）。
-
-        Fail-Closed：
-          - request 缺失 → CanaryPromotionExecutionReceiptResult(BLOCK)。
-          - promotion_pipeline_execution_result 缺失 / status != EXECUTION_ALLOWED → BLOCK。
-          - 未配 canary_promotion_execution_receipt_adapter → BLOCK。
-        """
-        if self._canary_promotion_execution_receipt_adapter is None:
-            return self._canary_promotion_execution_receipt_block("no canary promotion execution receipt adapter wired")
-        return self._canary_promotion_execution_receipt_adapter.create_receipt(request)
-
-    def _canary_promotion_execution_receipt_block(self, reason: str) -> CanaryPromotionExecutionReceiptResult:
-        """canary promotion execution receipt Fail-Closed：构造一个 BLOCK 凭证结果。"""
-        return CanaryPromotionExecutionReceiptResult(
-            receipt_status=RECEIPT_BLOCKED,
-            promotion_execution_receipt=None,
-            reason=reason,
-        )
 
     def _promotion_execution_handoff_block(self, reason: str) -> PromotionExecutionReceipt:
         """Fail-Closed：构造一个 BLOCK 交接凭证。"""
@@ -1577,34 +1345,6 @@ class CanaryRuntimeBoundary:
             return self._real_promotion_execution_block("no real promotion execution adapter wired")
         return self._real_promotion_execution_adapter.evaluate(authorization_decision)
 
-    def prepare_canary_real_promotion_execution(self, request: Any) -> CanaryRealPromotionExecutionResult:
-        """canary real promotion execution 真实晋级连接契约：CanaryRealPromotionExecutionRequest →
-        CanaryRealPromotionExecutionResult（复用已有 RealPromotionExecutionAdapter）。
-
-        本阶段只建立真实晋级前的就绪连接契约，不执行真实晋级、不创建真实 Finding。
-        依赖方向：RuntimeBoundary → CanaryRealPromotionExecutionAdapter → RealPromotionExecutionAdapter。
-        Controller 不直接 import canary_real_promotion_execution_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 real promotion adapter；不既接 PromotionGate / IndependentVerifier 原语；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不调用 bounty API；不触碰 real canary；不读取 filesystem）。
-
-        Fail-Closed：
-          - request 缺失 → CanaryRealPromotionExecutionResult(BLOCK)。
-          - human_authorization_decision 缺失 / status != AUTHORIZATION_GRANTED → BLOCK。
-          - execution receipt 缺失 / 未配 canary_real_promotion_execution_adapter → BLOCK。
-        """
-        if self._canary_real_promotion_execution_adapter is None:
-            return self._canary_real_promotion_execution_block("no canary real promotion execution adapter wired")
-        return self._canary_real_promotion_execution_adapter.execute(request)
-
-    def _canary_real_promotion_execution_block(self, reason: str) -> CanaryRealPromotionExecutionResult:
-        """canary real promotion execution Fail-Closed：构造一个 BLOCK 执行结果。"""
-        return CanaryRealPromotionExecutionResult(
-            execution_status=REAL_PROMOTION_EXECUTION_BLOCKED,
-            real_promotion_execution_result=None,
-            reason=reason,
-        )
-
     def _real_promotion_execution_block(self, reason: str) -> RealPromotionExecutionResult:
         """Fail-Closed：构造一个 BLOCK 执行结果。"""
         return RealPromotionExecutionResult(
@@ -1632,38 +1372,6 @@ class CanaryRuntimeBoundary:
         if self._real_promotion_execution_executor is None:
             return self._real_promotion_execution_receipt_block("no real promotion execution executor wired")
         return self._real_promotion_execution_executor.execute(authorization_decision)
-
-    def prepare_canary_real_promotion_execution_receipt(
-        self, request: Any
-    ) -> CanaryRealPromotionExecutionReceiptResult:
-        """canary real promotion execution receipt 回执连接契约：CanaryRealPromotionExecutionReceiptRequest →
-        CanaryRealPromotionExecutionReceiptResult（复用已有 RealPromotionExecutionExecutor，仅作为 dependency availability gate）。
-
-        本阶段只建立真实执行调用前的回执连接契约，不触发真实执行、不创建真实 Finding。
-        依赖方向：RuntimeBoundary → CanaryRealPromotionExecutionReceiptAdapter → RealPromotionExecutionExecutor。
-        Controller 不直接 import canary_real_promotion_execution_receipt_integration 模块（仅委托 RuntimeBoundary；
-        不直接调用 receipt adapter；不既接 PromotionGate / IndependentVerifier 原语；
-        不创建真实 Finding / 不调用 FindingStore / 不 persist()；不既接 EvidenceBinding；
-        不访问 Bounty Submission；不触碰 real canary；不读取 filesystem）。
-
-        Fail-Closed：
-          - request 缺失 → CanaryRealPromotionExecutionReceiptResult(BLOCK)。
-          - real_promotion_execution_result 缺失 / execution_status != PROMOTION_EXECUTION_READY → BLOCK。
-          - 未配 canary_real_promotion_execution_receipt_adapter → BLOCK。
-        """
-        if self._canary_real_promotion_execution_receipt_adapter is None:
-            return self._canary_real_promotion_execution_receipt_block("no canary real promotion execution receipt adapter wired")
-        return self._canary_real_promotion_execution_receipt_adapter.create_receipt(request)
-
-    def _canary_real_promotion_execution_receipt_block(
-        self, reason: str
-    ) -> CanaryRealPromotionExecutionReceiptResult:
-        """canary real promotion execution receipt Fail-Closed：构造一个 BLOCK 回执结果。"""
-        return CanaryRealPromotionExecutionReceiptResult(
-            receipt_status=RECEIPT_BLOCKED,
-            real_promotion_execution_receipt=None,
-            reason=reason,
-        )
 
     def _real_promotion_execution_receipt_block(self, reason: str) -> RealPromotionExecutionReceipt:
         """Fail-Closed：构造一个 BLOCK 执行回执。"""
