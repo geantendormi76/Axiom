@@ -138,6 +138,17 @@ class TargetedAuditContractTests(unittest.TestCase):
                     self.assertTrue(p.exists(), f"交付物缺失: {fname}")
                     self.assertGreater(p.stat().st_size, 0, f"交付物为空: {fname}")
 
+                # 1b.【Gap 2 纵深 · 运行级血缘】BOUNTY-SUBMISSION.md 须属于本次运行
+                #     （run_id 由本次 run_pipeline() 真实产出并嵌入文档），证明主契约
+                #     触及的 bounty 包是本次运行的真实输出，而非遗留/重复运行文件。
+                findings_path = out_dir / "findings.json"
+                findings_data = json.loads(findings_path.read_text(encoding="utf-8"))
+                run_id = findings_data.get("run_id") if isinstance(findings_data, dict) else None
+                self.assertTrue(run_id, "findings.json 缺失 run_id（无法建立运行级关联）")
+                bounty_md = (out_dir / "BOUNTY-SUBMISSION.md").read_text(encoding="utf-8")
+                self.assertIn(run_id, bounty_md,
+                              "BOUNTY-SUBMISSION.md 未包含本次运行的 run_id（可能是遗留文件）")
+
                 # 2. 断言 S10 核心硬化产物已原子落盘 (audit_checkpoint.json 与 execution.jsonl)
                 checkpoint_path = out_dir / "audit_checkpoint.json"
                 self.assertTrue(checkpoint_path.exists(), "断点文件缺失: audit_checkpoint.json")
@@ -355,6 +366,14 @@ class TargetedAuditContractTests(unittest.TestCase):
 
                 # 3. 文档内容可追溯至上述确认 finding 的真实 evidence_refs（非仅标题/文件存在）
                 md_content = bounty_path.read_text(encoding="utf-8")
+
+                # 3b. 运行级关联护栏（Gap 2 · 非遗留文件）：
+                #     findings.json 的 run_id 由本次 run_pipeline() 真实产出，
+                #     须嵌入 BOUNTY-SUBMISSION.md，证明提交包对应本次运行而非遗留/重复运行文件。
+                run_id = findings_data.get("run_id") if isinstance(findings_data, dict) else None
+                self.assertTrue(run_id, "findings.json 缺失 run_id（无法建立运行级关联）")
+                self.assertIn(run_id, md_content,
+                              "BOUNTY-SUBMISSION.md 未包含本次运行的 run_id（可能是遗留文件）")
                 for ref in ev_refs:
                     self.assertIn(ref, md_content,
                                   f"BOUNTY-SUBMISSION.md 未包含 confirmed finding 的真实 evidence_refs: {ref}")
@@ -441,12 +460,104 @@ class TargetedAuditContractTests(unittest.TestCase):
                 bounty_path = out_dir / "BOUNTY-SUBMISSION.md"
                 self.assertTrue(bounty_path.exists(), "BOUNTY-SUBMISSION.md 缺失")
                 md_content = bounty_path.read_text(encoding="utf-8")
+
+                # 2b. 运行级关联护栏（Gap 2 · 非遗留文件）：
+                #     未复现路径的 BOUNTY 文档也须属于本次运行（run_id 嵌入），
+                #     证明其为本次 run_pipeline() 的真实 Fail-Closed 输出，而非遗留草稿。
+                run_id = findings_data.get("run_id") if isinstance(findings_data, dict) else None
+                self.assertTrue(run_id, "findings.json 缺失 run_id（无法建立运行级关联）")
+                self.assertIn(run_id, md_content,
+                              "未复现路径 BOUNTY-SUBMISSION.md 未包含本次运行的 run_id（可能是遗留文件）")
                 # 不得出现任何 confirmed finding 草稿
                 self.assertNotIn("Finding #1", md_content,
                                  "失败分支不应渲染任何 confirmed finding 提交草稿")
                 # Fail-Closed 伪策略：输出零发现文案，不含真实 evidence_refs 链
                 self.assertIn("No promotable vulnerabilities", md_content,
                               "失败分支应输出零发现文案（Fail-Closed 伪策略）")
+
+    def test_09_end_to_end_with_real_authorization_record_consumes_record(self) -> None:
+        """【实战就绪护栏 · 真实授权记录路径】
+        经 --authorization-record 传入人类签署的法定授权记录（READ_ONLY_CANARY，
+        allowed_methods 为 GET/HEAD 子集，必填字段齐全），对 LocalFixtureServer 的
+        /ok 执行完整 run_pipeline() 链路。断言：记录被消费、复现端点产出 confirmed
+        finding（含真实 evidence_refs）与可追溯的 BOUNTY-SUBMISSION.md。
+
+        目的：证明"真实目标 + 合法双盲 authorization record"实战路径被正确接线，
+        为 Task 36 首次完整授权实战运行建立可验证护栏；不触碰任何已冻结 gate/边界。
+        """
+        with LocalFixtureServer() as fixture:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                tasks_file = tmp_path / "task.json"
+                out_dir = tmp_path / "artifacts"
+                auth_file = tmp_path / "auth_record.json"
+
+                # 法定授权记录（对标 CANARY-AUTHORIZATION-CONTRACT.md 必填字段）
+                auth_record = {
+                    "authorization_id": "AUTH-REAL-RUN-001",
+                    "target_domain": "example-bounty-target.com",
+                    "authorized_by": "human-operator",
+                    "authorized_at": "2026-01-01T00:00:00+00:00",
+                    "valid_until": "2027-01-01T00:00:00+00:00",
+                    "engagement_type": "READ_ONLY_CANARY",
+                    "allow_destructive": False,
+                    "operator_identity": {"human_operator_id": "OP-001", "role": "security-researcher", "tenant_id": "tenant-isolation"},
+                    "allowed_methods": ["GET", "HEAD"],
+                    "approved_by": "human-operator",
+                    "approved_at": "2026-01-01T00:00:00+00:00",
+                    "approval_reference": "REF-2026-001",
+                    "scope_statement": "Read-only canary testing on authorized production host",
+                }
+                auth_file.write_text(json.dumps(auth_record), encoding="utf-8")
+
+                canary_task = {
+                    "task_id": "REALRUN-001",
+                    "coverage_id": "cov-realrun",
+                    "attack_class": "authorization",
+                    "method": "GET",
+                    "path": "/ok",
+                    "endpoint_id": "GET:/ok",
+                    "source_file": "server.py",
+                    "line": 12,
+                }
+                tasks_file.write_text(json.dumps([canary_task]), encoding="utf-8")
+
+                args = run_targeted_audit.parse_args([
+                    "--tasks", str(tasks_file),
+                    "--base-url", fixture.base_url,
+                    "--authorization-record", str(auth_file),
+                    "--output-dir", str(out_dir),
+                    "--max-tasks", "1",
+                    "--timeout", "3",
+                ])
+
+                exit_code = run_targeted_audit.run_pipeline(args)
+                self.assertEqual(exit_code, 0)
+
+                # 1. 记录被消费：复现端点产出 confirmed finding，evidence_refs 来自真实执行
+                findings_path = out_dir / "findings.json"
+                findings_data = json.loads(findings_path.read_text(encoding="utf-8"))
+                findings = (
+                    findings_data.get("findings", []) if isinstance(findings_data, dict) else findings_data
+                )
+                confirmed = [
+                    f for f in findings if str(f.get("verdict", "")).lower() == "confirmed"
+                ]
+                self.assertTrue(confirmed, "真实授权路径未产生 CONFIRMED finding")
+                ev_refs = confirmed[0].get("evidence_refs") or []
+                self.assertGreater(len(ev_refs), 0,
+                                   "evidence_refs 为空（非真实执行证据）")
+
+                # 2. BOUNTY-SUBMISSION.md 由真实授权路径生成且非空
+                bounty_path = out_dir / "BOUNTY-SUBMISSION.md"
+                self.assertTrue(bounty_path.exists(), "BOUNTY-SUBMISSION.md 缺失")
+                self.assertGreater(bounty_path.stat().st_size, 0, "BOUNTY-SUBMISSION.md 为空")
+
+                # 3. 运行级血缘：run_id 非遗留（本次真实运行的输出）
+                run_id = findings_data.get("run_id") if isinstance(findings_data, dict) else None
+                self.assertTrue(run_id, "findings.json 缺失 run_id")
+                self.assertIn(run_id, bounty_path.read_text(encoding="utf-8"),
+                              "BOUNTY-SUBMISSION.md 未包含本次运行的 run_id（可能是遗留文件）")
 
     def test_06_production_path_block_when_invariant_not_vulnerable(self) -> None:
         """【契约 6】生产入口反向：invariant_evaluation.status != vulnerable → BLOCK。

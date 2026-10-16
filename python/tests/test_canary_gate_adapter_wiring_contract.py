@@ -123,8 +123,13 @@ def _promotable_finding() -> FindingRecord:
     return finding
 
 
-def _ctx(target: str = "ikuai8.com", method: str = "GET", finding: FindingRecord | None = None) -> GateContext:
-    return GateContext(target=target, method=method, finding=finding)
+def _ctx(
+    target: str = "ikuai8.com",
+    method: str = "GET",
+    finding: FindingRecord | None = None,
+    metadata: dict | None = None,
+) -> GateContext:
+    return GateContext(target=target, method=method, finding=finding, metadata=metadata or {})
 
 
 class TestGateAdapterProtocol(unittest.TestCase):
@@ -209,10 +214,31 @@ class TestVerificationGateAdapter(unittest.TestCase):
     """VerificationGateAdapter 委托 IndependentVerifier.verify。"""
 
     def test_12_pass_when_independently_verified(self) -> None:
+        # 成功路径必须显式提供有效的发起者标识（缺失身份须 Fail-Closed）。
+        verifier = IndependentVerifier(verifier_id="verifier-1")
+        adapter = VerificationGateAdapter(verifier)
+        decision = adapter.evaluate(
+            _ctx(finding=_verified_finding(), metadata={"originator_id": "agent-hunter-alpha"})
+        )
+        self.assertTrue(decision.passed, decision.reason)
+        self.assertEqual(decision.gate, "verification")
+
+    def test_12b_blocks_when_originator_id_missing(self) -> None:
+        # metadata 缺少 originator_id：不得通过，不得产生 VERIFIED 结果。
         verifier = IndependentVerifier(verifier_id="verifier-1")
         adapter = VerificationGateAdapter(verifier)
         decision = adapter.evaluate(_ctx(finding=_verified_finding()))
-        self.assertTrue(decision.passed, decision.reason)
+        self.assertFalse(decision.passed, decision.reason)
+        self.assertEqual(decision.gate, "verification")
+
+    def test_12c_blocks_when_originator_id_is_placeholder(self) -> None:
+        # 占位标识 "unknown-originator" 不得作为有效身份放行。
+        verifier = IndependentVerifier(verifier_id="verifier-1")
+        adapter = VerificationGateAdapter(verifier)
+        decision = adapter.evaluate(
+            _ctx(finding=_verified_finding(), metadata={"originator_id": "unknown-originator"})
+        )
+        self.assertFalse(decision.passed, decision.reason)
         self.assertEqual(decision.gate, "verification")
 
     def test_13_fail_when_not_verified(self) -> None:
@@ -365,8 +391,10 @@ class TestControllerAdapterIntegration(unittest.TestCase):
 
     def test_25_adapter_bundle_allows_and_audits(self) -> None:
         controller = CanaryController()
+        # 独立复核适配层须携带有效发起者标识（缺失身份 Fail-Closed）。
         outcome = controller.evaluate(_ctx(target="ikuai8.com", method="GET",
-                                           finding=_promotable_finding()),
+                                           finding=_promotable_finding(),
+                                           metadata={"originator_id": "agent-hunter-alpha"}),
                                       adapter_bundle=self._bundle())
         self.assertEqual(outcome.verdict, "ALLOW")
         self.assertEqual(len(controller.audit_events), len(GATE_ORDER))

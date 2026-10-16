@@ -80,6 +80,28 @@ class VerificationAndPromotionGateTests(unittest.TestCase):
 
         self.assertIn("Self-verification rejected", str(ctx.exception))
 
+    def test_missing_originator_is_rejected(self) -> None:
+        # Fail-Closed：None / 空串 / 纯空白 / 占位标识均须拒绝独立复核。
+        for bad_id in (None, "", "   ", "unknown-originator"):
+            with self.assertRaises(IndependenceViolationError) as ctx:
+                self.verifier.verify(
+                    self.finding,
+                    originator_id=bad_id,
+                )
+            self.assertTrue(
+                "fail-closed" in str(ctx.exception).lower()
+                or "placeholder" in str(ctx.exception).lower()
+                or "self-verification" in str(ctx.exception).lower(),
+                f"unexpected rejection reason for originator_id={bad_id!r}: {ctx.exception}",
+            )
+
+    def test_self_verification_rejected_after_strip(self) -> None:
+        # 去除首尾空白后仍与 verifier_id 相同 -> 自我复核拒绝，不得绕过。
+        verifier = IndependentVerifier(verifier_id="verifier-fresh-context-01")
+        with self.assertRaises(IndependenceViolationError) as ctx:
+            verifier.verify(self.finding, originator_id="  verifier-fresh-context-01  ")
+        self.assertIn("Self-verification rejected", str(ctx.exception))
+
     def test_independent_verifier_confirms_valid_finding(self) -> None:
         result = self.verifier.verify(
             self.finding,

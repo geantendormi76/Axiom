@@ -80,9 +80,21 @@ class IndependentVerifier:
         finding_candidate: Optional[Any] = None,
     ) -> VerificationResult:
         # 1. 独立性硬门禁
-        if originator_id and originator_id == self.verifier_id:
+        #    Fail-Closed：originator_id 缺失或无效（None / 空串 / 纯空白 / 占位标识
+        #    "unknown-originator"）一律阻断独立验证，不生成替代身份。
+        #    比较前去除首尾空白，防止仅靠空白差异绕过自我复核检查。
+        normalized_originator_id = (originator_id or "").strip()
+        if not normalized_originator_id:
             raise IndependenceViolationError(
-                f"Self-verification rejected: Agent [{originator_id}] cannot verify its own finding"
+                "Missing originator identity: independent verification blocked (fail-closed)"
+            )
+        if normalized_originator_id == "unknown-originator":
+            raise IndependenceViolationError(
+                f"Placeholder originator identity rejected: [{normalized_originator_id}] cannot verify its own finding"
+            )
+        if normalized_originator_id == self.verifier_id:
+            raise IndependenceViolationError(
+                f"Self-verification rejected: Agent [{normalized_originator_id}] cannot verify its own finding"
             )
 
         now_iso = datetime.now(timezone.utc).isoformat()

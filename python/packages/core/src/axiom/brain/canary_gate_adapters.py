@@ -171,7 +171,9 @@ class VerificationGateAdapter(GateAdapter):
         finding = context.finding
         if finding is None:
             return _fail("verification", "no finding to verify (fail-closed)")
-        originator_id = context.metadata.get("originator_id", "unknown-originator")
+        # Fail-Closed：缺失 originator_id 时原样传 None，交由 IndependentVerifier
+        # 独立门禁拦截；不静默生成替代身份（不再回退为 "unknown-originator"）。
+        originator_id = context.metadata.get("originator_id")
         try:
             result = self._verifier.verify(finding=finding, originator_id=originator_id)
         except Exception as exc:  # noqa: BLE001 - Fail-Closed：复核异常即拒绝
