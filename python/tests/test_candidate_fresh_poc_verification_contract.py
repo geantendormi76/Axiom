@@ -276,6 +276,44 @@ class CandidateFreshPocVerificationContractTests(unittest.TestCase):
             self.assertFalse(attempt.is_reproduced)
             self.assertEqual(attempt.status, CandidateVerificationStatus.INCONCLUSIVE)
 
+    def test_missing_verifier_blocks_safely_without_crash(self):
+        """【契约 6】执行器缺失路径：未注入验证器时 Fail-Closed 返回 BLOCKED，
+        绝不抛未处理异常、绝不把准备状态伪装成执行成功、绝不伪造复现。
+        """
+        with LocalFixtureServer() as server:
+            candidate = _candidate(
+                endpoint_refs=["GET:/ok"],
+                evidence_refs=["EV-AST-001"],
+            )
+            invariant = _auth_invariant()
+            endpoint = EndpointIR(method="GET", path="/ok", endpoint_id="GET:/ok")
+            poc = PoCSpecification(
+                poc_type=PoCType.CURL,
+                method="GET",
+                target_url=f"{server.base_url}/ok",
+                payload_bytes=b"",
+                expected_status_code=200,
+                expected_markers=["fixture_ready"],
+            )
+
+            # verifier=None（执行器未接线）：不得进入真实物理复放，不得 crash。
+            attempt = verify_candidate_poc(
+                candidate=candidate,
+                poc=poc,
+                invariant=invariant,
+                endpoint=endpoint,
+                verifier=None,
+            )
+
+            self.assertTrue(attempt.is_blocked)
+            self.assertIsNone(attempt.verification)
+            self.assertFalse(attempt.is_reproduced)
+            self.assertIsInstance(attempt.blocked_error, CandidateVerificationError)
+            self.assertEqual(attempt.blocked_error.code, "EXECUTOR_MISSING")
+            # 完整血缘保留，未伪造。
+            self.assertEqual(attempt.candidate_fingerprint, candidate.fingerprint)
+            self.assertEqual(attempt.evidence_refs, ["EV-AST-001"])
+
     def test_candidate_status_compatible_with_promotion_gate_and_schema(self):
         """【契约 5】验证后 Candidate 状态与 PromotionGate / FindingSchema 保持兼容。"""
         with LocalFixtureServer() as server:

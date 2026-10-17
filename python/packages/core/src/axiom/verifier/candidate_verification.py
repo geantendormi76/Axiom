@@ -51,6 +51,7 @@ _STATUS_NOT_ALLOWED = "STATUS_NOT_ALLOWED"
 _MISSING_EVIDENCE = "MISSING_EVIDENCE"
 _ENDPOINT_MISMATCH = "ENDPOINT_MISMATCH"
 _MISSING_POC_INPUT = "MISSING_POC_INPUT"
+_EXECUTOR_MISSING = "EXECUTOR_MISSING"
 
 
 class CandidateVerificationStatus(str, Enum):
@@ -116,6 +117,18 @@ def verify_candidate_poc(
     全部门禁通过后，委托既有 FreshSandboxVerifier.verify_poc() 执行物理重放，
     并沿用其内置 ResearchScope / Authorization / RoE 约束（不另行绕过或扩大授权）。
     """
+    # 0. 执行器门禁（Fail-Closed）：未注入验证器时不得进入真实物理复放，
+    #    绝不把「准备状态」伪装成执行成功，也不得抛未处理异常。
+    if verifier is None:
+        return _blocked(
+            candidate,
+            CandidateVerificationError(
+                _EXECUTOR_MISSING,
+                "Fresh PoC verifier (executor) is not wired; refusing to enter "
+                "physical replay without a verifier",
+            ),
+        )
+
     # 1. 状态门禁
     if candidate.status not in ALLOWED_ENTRY_STATUSES:
         return _blocked(
