@@ -6,6 +6,9 @@ Axiom Engineering State Transfer Document
 Generated:
 2026-10-10
 
+Last updated:
+2026-10-18 (real-world Butian cid=65526 run state, git-state corrections, new §38)
+
 Purpose:
 When the current AI session is lost, a new AI recovers the engineering state from THIS HANDOFF +
 repo source + tests + git history + architecture docs — WITHOUT redesigning, repeating completed
@@ -45,9 +48,11 @@ Axiom Research Execution Capability
     +-- Reporting
 
 Current Phase:
-Phase 11-N completed; Authorized Live Canary Pipeline Tasks 28–35 all CLOSED. NOW IN CONSOLIDATION
-PHASE (Phase Consolidation & Project Cleanup Protocol v3.0): C-01/C-02/C-03 done; P2
-execution/runtime_execution cluster remaining; Tasks 36-G + 36-H completed.
+Phase 11-N completed; Authorized Live Canary Pipeline Tasks 28–35 all CLOSED; Consolidation Protocol
+v3.0 (C-01/C-02/C-03) committed (de482d5); Tasks 36-G + 36-H committed. NOW IN REAL-WORLD RUN PHASE:
+Task 36 "First Full Authorized Real-World Run" attempted against a live target (www.ikuai8.com /
+补天 cid=65526). BLOCKED on two P0 external gates (收录状态 UNKNOWN + no valid authorization record).
+Real vulnerabilities found = 0; engineering pipeline verified on local fixtures only. See §38.
 
 Current State:
 Contract pipeline built through submission-preparation boundary. Task 28 closed the gap: the real
@@ -201,7 +206,10 @@ Current verified priority (2026-10-15): Tasks 28–35 all CLOSED; do not re-open
 2. Tasks 29–34 — Authorized Live Canary Pipeline stages. [CLOSED, HEAD b985488]
 3. Task 35 — Verified Finding -> Bounty Submission Package. [CLOSED, commit b0426b7]
 4. Task 36 — First Full Authorized Real-World Run (success AND failure paths on a real target).
-   [PENDING — see §35.5 readiness assessment]
+   [ATTEMPTED 2026-10-17/18 against www.ikuai8.com / 补天 cid=65526 — BLOCKED on two P0 external gates;
+   see §38]. Readiness assessment validated against reality: the two gates are (a) 收录状态 UNKNOWN
+   (补天项目页匿名渲染为 noData/「迷失了」) and (b) no valid authorization record. Not yet unblocked;
+   do not start real egress until both are resolved.
 
 See: §28 (evidence-based current-state assessment), §29 (guiding protocol), §35 (Task 36 readiness),
 §37 (consolidation record).
@@ -241,12 +249,22 @@ Reason: architecture intentionally separates contract preparation from real-worl
 
 ## Latest Confirmed State
 
-Phase: 11-N + Authorized Live Canary Pipeline (Tasks 28–35 all CLOSED).
+Phase: 11-N + Authorized Live Canary Pipeline (Tasks 28–35 all CLOSED) + Consolidation Protocol v3.0.
 
-HEAD (committed): b0426b7.
+HEAD (committed): 2574511 (windows系统完成了, 2026-10-17 23:06 +0800).
 
-Branch: main, 12 commits ahead of origin/main. Working tree NO LONGER clean — uncommitted §36
-authorization-contract-alignment changes + uncommitted Phase-Cleanup Protocol v3.0 changes present.
+  Milestone chain: b0426b7 (Task 35) -> c336bfc (committed §36 authorization-contract-alignment +
+  consolidation test fixtures) -> 08489ef (Phase 0 frida/Genymotion/QEMU env handover) -> de482d5
+  (committed Consolidation Protocol v3.0 C-01/C-02/C-03) -> 2574511 (local-chain-rehearsal +
+  candidate_verification).
+
+Branch: main in sync with origin/main (0 commits ahead).
+
+Working tree NO LONGER clean — uncommitted changes are the BUTIAN real-world research task artifacts
+(2026-10-17/18), NOT the §36/consolidation changes (those are now committed):
+  - M python/scripts/run_targeted_audit.py (NEEDS_VALIDATION Finding evidence-chain preservation)
+  - M python/tests/test_targeted_audit_contract.py (+58, Task 05/06 contract additions)
+  - ?? python/tests/test_identity_binding_contract.py (Task 05 evidence identity-binding contract)
 
 Consolidation baseline (2026-10-16): 11 deleted canary_* modules + 10 deleted contract tests;
 canary_runtime_boundary.py + canary_controller.py cleaned of 7 promotion canary_ facade methods, 7
@@ -528,6 +546,8 @@ test command verification.
 [x] Architecture verified: Pi Agent -> Axiom Capability Platform via Agent Skills, NO MCP code in repo
 [x] Tasks 36-G (IndependentVerifier identity Fail-Closed) + 36-H (production regression) completed
 [x] P2 parallel-duplicate clusters remaining: execution/runtime_execution cluster (audit before touching)
+[x] Real-world Butian cid=65526 / ikuai8 run recorded (new §38): BLOCKED on 收录状态 UNKNOWN + no valid authorization; 0 real vulnerabilities; pipeline verified on fixtures
+[x] Git-state corrections applied (§7 HEAD=2574511 / main in sync with origin/main / current uncommitted = butian task artifacts; §27.1 stale file list updated)
 
 ---
 
@@ -553,10 +573,14 @@ reachability test (missing/not-ready upstream input -> draft blocked on the real
 
 ## 27.1. Working tree (preserve all existing changes)
 
-Uncommitted tracked: HANDOFF.md, canary_controller.py, canary_runtime_boundary.py,
-run_targeted_audit.py, test_targeted_audit_contract.py; 11 deleted canary_* modules + 10 deleted tests.
-Untracked new files: canary_submission_review_handoff_integration.py, related contract tests. Do NOT
-reset/clean/revert.
+NOTE (§7): the §36 authorization-contract-alignment + Consolidation Protocol v3.0 changes originally
+described here were COMMITTED (c336bfc / de482d5). Current uncommitted state (2026-10-18) is the
+BUTIAN real-world research task artifacts only:
+  - M python/scripts/run_targeted_audit.py (NEEDS_VALIDATION Finding evidence-chain preservation)
+  - M python/tests/test_targeted_audit_contract.py (+58, Task 05/06 contract additions)
+  - ?? python/tests/test_identity_binding_contract.py (Task 05 evidence identity-binding contract)
+Do NOT reset/clean/revert. (The earlier list of HANDOFF.md / canary_controller.py / canary_runtime_boundary.py /
+11 deleted modules / canary_submission_review_handoff_integration.py is now historical — those are committed.)
 
 ## 27.2. canary_submission_package_integration.py (read-only interface facts)
 
@@ -1123,6 +1147,9 @@ Headless entry: python/scripts/run_targeted_audit.py (run_pipeline).
    (b) human-signed dual-blind authorization record at a path OTHER than configs/local/authorized_canary.json
    (do NOT create that file / fabricate credentials), (c) real network egress confirmation outside the
    offline LocalFixtureServer sandbox. Axiom drafts BOUNTY-SUBMISSION.md; human owns final submit.
+   [VALIDATED 2026-10-17/18 via §38 Butian cid=65526 real-world run: gate (a) currently UNKNOWN —
+   补天项目页匿名渲染为 noData/「迷失了」; gate (b) still AUTHORIZATION_NOT_VERIFIED; gate (c) not
+   attempted (no egress yet). Both (a)+(b) must be resolved before real egress.]
 2. P2 consolidation remaining: execution/runtime_execution cluster (canary_execution_integration vs
    canary_runtime_execution_integration, etc.) — audit each cluster's real call chain (true difference vs
    pure duplicate) before touching.
@@ -1136,3 +1163,101 @@ Headless entry: python/scripts/run_targeted_audit.py (run_pipeline).
 - CONSOLIDATION.md (this consolidation's detailed log).
 - configs/local/authorized_canary.json must NOT be created (no fabricated credentials).
 - Do NOT describe local test results as real-target production passes.
+
+---
+
+# 38. Real-World Research — Butian cid=65526 / 爱快 (ikuai8)
+
+> This is the FIRST real-world application of Axiom against a live bounty target. It is the attempt at
+> Task 36 "First Full Authorized Real-World Run" against a real target. It is currently BLOCKED. This
+> section records the artifacts, current state, and blockers so a new session does not re-derive them.
+
+## 38.1. Purpose
+
+Use Axiom to perform controlled, authorized penetration research on `www.ikuai8.com` (补天 project
+`cid=65526`, vendor 全讯汇聚网络科技(北京)有限公司), discover vulnerabilities, and submit for bounty.
+This is Task 36 attempted against a real target.
+
+## 38.2. Artifacts (gitignored, NOT committed)
+
+Directory: `artifacts/butian-cid-65526/` (gitignored via `.gitignore:63 /artifacts/**/*`; NOT in git
+history). Task files 01–10 (2026-10-17/18):
+
+- `01-program-rules.md` — 补天 public rules (vendor, cid, 暂不收取漏洞, 13 vuln classes, report contract).
+- `02-research-plan.md` — 11-phase bounty workflow + local-study plan + B1/B2 core blockers.
+- `02-target-baseline.md` — ikuai8 homepage baseline plan (BLOCKED by RoE gate).
+- `03-axiom-readiness-assessment.md` — Task 04 readiness (0 real target assets; pipeline runnable on fixtures).
+- `04-local-chain-rehearsal.md` — AST/RiskEngine/ASTWorker offline chain runnable (NOT real target).
+- `05-executor-missing-pipeline-closure.md` — Task 05 executor/pipeline closure (0 real findings).
+- `06-identity-binding-verification.md` — Task 05 evidence identity-binding / cross-run isolation contract.
+- `07-live-target-analysis/01-authorization-and-scope.md` — RoE gate Fail-Closed evidence (3 paths).
+- `07-live-target-analysis/02-asset-inventory.json` — asset inventory (empty; gate blocked collection).
+- `07-live-target-analysis/03-analysis-results.md` — Task 07 real-target analysis (0 findings).
+- `07-live-target-analysis/04-findings-and-blockers.md` — Task 06 findings/blockers (4 PROPOSED from fixture).
+- `07-live-target-analysis/05-execution-summary.md` — Task 07 execution summary.
+- `07-live-target-analysis/06-audit-context-extract.md` — audit context extract.
+- `07-live-target-analysis/run_default_auth/*` — run_pipeline-on-fixture outputs (findings.json/sarif.json/
+  openvex.json/BOUNY-SUBMISSION.md all empty; coverage 100% ≠ findings).
+- `08-research-direction-decision.md` — Task 08-C/09/10 direction decisions (sibling of this doc).
+- `09-live-research-results.md` — Task 09 live research results (BLOCKED, 0 real assets).
+- `09-live-research-assets.json` — Task 09 assets (`assets=[]`, `real_target_assets=[]`, sha256 corrected).
+
+## 38.3. Current state (2026-10-18)
+
+- **Real vulnerabilities found on `www.ikuai8.com`: 0.** RoE gate `Fail-Closed` before any physical
+  request; a `curl` GET of the homepage (200, 66240 bytes) was used only for status verification and did
+  NOT enter the Evidence/AST pipeline. Real assets entering the pipeline = 0.
+- Engineering pipeline (AST endpoint extraction / rule scoring / candidate assembly / worker CLI) verified
+  runnable on local fixture `/tmp/ast_fixture.js` (sha256 `b2a8f5f6dd4faa18b70fee3a1d4b219cdbec9fc95bfc10844d63aef5127b3391`)
+  — 4 `PROPOSED` candidates, NOT real-target findings.
+- Neural model unavailable (`models/tokenizer.json` missing); AST chain not yet wired into
+  `run_targeted_audit.py` main entry.
+
+## 38.4. Two P0 gates (BLOCKED) — validated against reality
+
+1. **收录状态 (collection status) = `UNKNOWN`.** 补天 `cid=65526` project page, rendered with a real JS
+   browser (Playwright + Chromium, anonymous, no login, no credentials) on `src/65526` / `submit/65526`
+   / `w/65526`, shows `<div class="noData" id="noDataOrderList"><p>迷失了</p>…</div>` — 0 API data fetch,
+   0 console/page errors, no login prompt. This is NOT the documented "暂不收取漏洞" text. Likely
+   "project data not renderable to anonymous" or "login required" (cannot distinguish without login).
+   Real-time collection status = `UNKNOWN`.
+2. **Authorization = `AUTHORIZATION_NOT_VERIFIED`.** No human-signed dual-blind authorization record
+   covering `www.ikuai8.com` at a path other than `configs/local/authorized_canary.json` (absent).
+   `load_authorization_record(None)` → `None` → `Fail-Closed`. The only ikuai8 example is expired
+   (`valid_until=2026-01-02`) + domain-mismatch (`ikuai8.com` vs `www.ikuai8.com`) and is never loaded by
+   the entry.
+
+Both gates are independent; neither can be unblocked from this repo alone (they need external/operator
+conditions).
+
+## 38.5. Decision
+
+Do NOT start real research. The official page does not clearly show open collection, does not list the
+test scope, and gives no behavior rules → insufficient to decide next-stage research. Compliant with
+`02-research-plan.md` §5 (all conditions unmet → stay in local-study phase). Do NOT fabricate authorization
+or treat the `noData` placeholder as either "project deleted" or "still 暂不收取" (cannot distinguish).
+
+## 38.6. What we control vs what we do not
+
+- We control: build the pipeline, practice on fixtures, prepare Evidence/AST/reporting, fix engineering
+  gaps (tokenizer, AST wiring into main entry).
+- We do not control: 补天 collection status (external), the `noData` reason (external), the authorization
+  record (operator must supply a real dual-blind record covering `www.ikuai8.com`).
+
+## 38.7. Next (next session / operator decision)
+
+- If the operator confirms `cid=65526` is actually open (the `noData` may require login): supply a real
+  authorization record covering `www.ikuai8.com` → unblock the RoE gate → start controlled read-only
+  collection (GET/HEAD only).
+- If genuinely 暂不收取: stay in preparation mode; focus the §38 artifacts on building genuinely reusable
+  pentest capability and local 实战演练.
+- Do NOT fabricate authorization; do NOT modify the RoE gate / production code without contract + tests;
+  do NOT create a commit.
+
+## 38.8. Git state
+
+- HEAD `2574511`; `main` in sync with `origin/main` (0 commits ahead).
+- Working tree uncommitted: `M python/scripts/run_targeted_audit.py`, `M
+  python/tests/test_targeted_audit_contract.py`, `?? python/tests/test_identity_binding_contract.py`
+  (butian task artifacts; preserve all).
+- `artifacts/butian-cid-65526/` is gitignored (not committed).

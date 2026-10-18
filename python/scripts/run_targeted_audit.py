@@ -506,8 +506,19 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     if bounty_res.is_eligible:
                         known_bounty_fps.add(task_finding.fingerprint)
                 else:
-                    # 未复现 / INCONCLUSIVE / BLOCKED：不晋级、不打包为已确认 Finding
-                    #（Candidate.status 保持不变，不伪造晋级）。
+                    # 未复现 / INCONCLUSIVE / BLOCKED：不晋级、不打包为已确认 Finding，
+                    # 但保留完整证据链（fingerprint / evidence_refs / trace / poc）为
+                    # NEEDS_VALIDATION Finding，供 NEEDS-VALIDATION.md 与 findings.json
+                    # 审计留痕（不伪造晋级，符合 projector 对 NEEDS_VALIDATION 的既有契约）。
+                    task_finding = candidate.to_finding_record(
+                        run_id=run_id,
+                        poc_code=loop_res.evidence_chain.poc_code,
+                    )
+                    # 执行器缺失等前置门禁阻断原因记入 unresolved_blocker，供下游审计。
+                    if attempt.blocked_error is not None:
+                        task_finding.unresolved_blocker = (
+                            f"{attempt.blocked_error.code}: {attempt.blocked_error.detail}"
+                        )
                     unit.status = CoverageStatus.CANDIDATE
 
                 findings.append(task_finding)

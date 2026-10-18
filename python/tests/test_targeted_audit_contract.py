@@ -475,6 +475,64 @@ class TargetedAuditContractTests(unittest.TestCase):
                 self.assertIn("No promotable vulnerabilities", md_content,
                               "失败分支应输出零发现文案（Fail-Closed 伪策略）")
 
+    def test_10_end_to_end_executor_missing_blocks_safely(self) -> None:
+        """【执行器缺失端到端护栏】真实 run_pipeline 执行器缺失 (verifier=None) →
+        不崩溃、不伪造 CONFIRMED，按契约安全阻断（Fail-Closed）。
+
+        对本地套接字 LocalFixtureServer 的 /ok（源码确认可复现）执行完整 run_pipeline()，
+        但将 FreshSandboxVerifier 注入为 None（模拟执行器缺失）。断言：
+        1. 退出码 0（不崩溃；此前 findings.append(None) 会触发 checkpoint.to_dict()
+           的 AttributeError，导致 run_pipeline 在断点落盘时崩溃）；
+        2. findings.json 无 CONFIRMED finding（阻断状态不得被下游解释为验证成功）；
+        3. BOUNTY-SUBMISSION.md 不渲染任何 confirmed finding 草稿。
+        """
+        from unittest import mock
+        with LocalFixtureServer() as fixture:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                tasks_file = tmp_path / "task.json"
+                out_dir = tmp_path / "artifacts"
+                canary_task = {
+                    "task_id": "EXEC-MISSING-001",
+                    "coverage_id": "cov-exec-missing",
+                    "attack_class": "authorization",
+                    "method": "GET",
+                    "path": "/ok",
+                    "endpoint_id": "GET:/ok",
+                    "source_file": "server.py",
+                    "line": 12,
+                }
+                tasks_file.write_text(json.dumps([canary_task]), encoding="utf-8")
+                args = run_targeted_audit.parse_args([
+                    "--tasks", str(tasks_file),
+                    "--base-url", fixture.base_url,
+                    "--output-dir", str(out_dir),
+                    "--max-tasks", "1",
+                    "--timeout", "3",
+                ])
+                with mock.patch.object(run_targeted_audit, "FreshSandboxVerifier", return_value=None):
+                    exit_code = run_targeted_audit.run_pipeline(args)
+                self.assertEqual(exit_code, 0,
+                                 "执行器缺失不应导致 run_pipeline 崩溃（断点落盘 AttributeError）")
+
+                findings_path = out_dir / "findings.json"
+                self.assertTrue(findings_path.exists(), "findings.json 缺失")
+                findings_data = json.loads(findings_path.read_text(encoding="utf-8"))
+                findings = (
+                    findings_data.get("findings", []) if isinstance(findings_data, dict) else findings_data
+                )
+                confirmed = [
+                    f for f in findings if str(f.get("verdict", "")).lower() == "confirmed"
+                ]
+                self.assertEqual(confirmed, [],
+                                 "执行器缺失不应产生 CONFIRMED finding（不得伪造晋级）")
+
+                bounty_path = out_dir / "BOUNTY-SUBMISSION.md"
+                self.assertTrue(bounty_path.exists(), "BOUNTY-SUBMISSION.md 缺失")
+                md_content = bounty_path.read_text(encoding="utf-8")
+                self.assertNotIn("Finding #1", md_content,
+                                 "执行器缺失不应渲染任何 confirmed finding 提交草稿")
+
     def test_09_end_to_end_with_real_authorization_record_consumes_record(self) -> None:
         """【实战就绪护栏 · 真实授权记录路径】
         经 --authorization-record 传入人类签署的法定授权记录（READ_ONLY_CANARY，
