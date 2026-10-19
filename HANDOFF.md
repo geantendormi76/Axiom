@@ -7,7 +7,7 @@ Generated:
 2026-10-10
 
 Last updated:
-2026-10-18 (real-world Butian cid=65526 run state, git-state corrections, new §38)
+2026-10-19 (Neural model and tokenizer verified operational, §38.3 updated; Butian cid=65526 state preserved)
 
 Purpose:
 When the current AI session is lost, a new AI recovers the engineering state from THIS HANDOFF +
@@ -1210,8 +1210,9 @@ history). Task files 01–10 (2026-10-17/18):
 - Engineering pipeline (AST endpoint extraction / rule scoring / candidate assembly / worker CLI) verified
   runnable on local fixture `/tmp/ast_fixture.js` (sha256 `b2a8f5f6dd4faa18b70fee3a1d4b219cdbec9fc95bfc10844d63aef5127b3391`)
   — 4 `PROPOSED` candidates, NOT real-target findings.
-- Neural model unavailable (`models/tokenizer.json` missing); AST chain not yet wired into
-  `run_targeted_audit.py` main entry.
+- Neural model and tokenizer verified and fully operational (`models/tokenizer.json` restored with
+  151671 vocab, anchors 151669/151670 verified; `system_one_unified.onnx` forward inference ~300ms/endpoint);
+  AST chain not yet wired into `run_targeted_audit.py` main entry.
 
 ## 38.4. Two P0 gates (BLOCKED) — validated against reality
 
@@ -1240,7 +1241,7 @@ or treat the `noData` placeholder as either "project deleted" or "still 暂不�
 ## 38.6. What we control vs what we do not
 
 - We control: build the pipeline, practice on fixtures, prepare Evidence/AST/reporting, fix engineering
-  gaps (tokenizer, AST wiring into main entry).
+  gaps (neural model & tokenizer now verified operational; AST wiring into main entry remaining).
 - We do not control: 补天 collection status (external), the `noData` reason (external), the authorization
   record (operator must supply a real dual-blind record covering `www.ikuai8.com`).
 

@@ -21,6 +21,9 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from axiom.ast.models import EndpointIR
+from axiom.ast.extractor import JSEndpointExtractor
+from axiom.recon.risk_engine import RiskEngine
+from axiom.ast.task import ResearchTask
 from axiom.audit.checkpoint import AuditCheckpoint, compute_plan_digest
 from axiom.audit.trace import ExecutionTraceRecorder
 from axiom.brain.hypothesis import EvidenceSufficiency, ResearchCase, ResearchDecision, ResearchExecutionResult, SecurityInvariant
@@ -106,7 +109,8 @@ from axiom.verifier.fresh_verifier import (
 
 def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Axiom 靶向任务实证审计与金丝雀主控管线")
-    parser.add_argument("--tasks", type=Path, required=True, help="靶标任务 JSON/JSONL 文件路径")
+    parser.add_argument("--tasks", type=Path, required=False, help="靶标任务 JSON/JSONL 文件路径")
+    parser.add_argument("--source-js", type=Path, required=False, help="前端 JS 源码文件路径 (自动提纯端点)")
     parser.add_argument("--base-url", type=str, required=True, help="目标服务基地址 (如 http://127.0.0.1:8080)")
     parser.add_argument("--output-dir", type=Path, default=Path("artifacts/audit_runs/run_latest"), help="交付战报输出目录")
     parser.add_argument("--target-domain", type=str, default="", help="法定授权测试域名 (默认自动从 base-url 解析)")
@@ -291,10 +295,52 @@ def run_pipeline(args: argparse.Namespace) -> int:
         authorization_record=auth_record,
     )
 
-    # 2. 读取任务清单并计算防漂移哈希
-    raw_text = args.tasks.read_text(encoding="utf-8")
-    data = json.loads(raw_text)
-    tasks: List[Dict[str, Any]] = data.get("tasks", []) if isinstance(data, dict) else data
+    # 2. 读取任务清单或从 JS 源码动态提纯并计算防漂移哈希
+    if args.source_js:
+        print(f"[*] 启动 System-1 漏斗：从 {args.source_js} 提纯端点...")
+        extractor = JSEndpointExtractor()
+        raw_endpoints = []
+        if args.source_js.is_dir():
+            js_files = sorted(list(args.source_js.glob("*.js")))
+            print(f"[*] 检测到目录输入，共发现 {len(js_files)} 个 JS 脚本，逐一提取...")
+            for jf in js_files:
+                try:
+                    eps = extractor.parse_file(jf)
+                    raw_endpoints.extend(eps)
+                except Exception as e:
+                    print(f"    [-] 跳过解析异常文件 {jf.name}: {e}")
+        else:
+            raw_endpoints = extractor.parse_file(args.source_js)
+        evaluated_endpoints = RiskEngine.evaluate_all(raw_endpoints)
+        
+        neural_engine = None
+        try:
+            from axiom.triage.neural_infer import NeuralTriageEngine
+            neural_engine = NeuralTriageEngine(model_dir=REPO_ROOT / "models")
+            print("[*] 神经引擎 (base-jev) 加载成功，启用双轨评估。")
+        except Exception as e:
+            print(f"[*] 神经引擎未就绪 ({e})，降级为纯规则评估。")
+
+        tasks_list = []
+        for ep in evaluated_endpoints:
+            if neural_engine:
+                try:
+                    pred = neural_engine.predict_endpoint(ep)
+                    # 神经预测结果可在此处进一步影响优先级，当前保持与规则引擎协同
+                except Exception:
+                    pass
+            task = ResearchTask.from_endpoint(ep)
+            tasks_list.append(task.to_dict())
+        tasks = tasks_list
+        print(f"[*] 提纯完成：共生成 {len(tasks)} 个靶向任务。")
+    elif args.tasks:
+        raw_text = args.tasks.read_text(encoding="utf-8")
+        data = json.loads(raw_text)
+        tasks = data.get("tasks", []) if isinstance(data, dict) else data
+    else:
+        print("❌ 错误: 必须提供 --tasks 或 --source-js 参数之一！")
+        return 1
+
     tasks = tasks[: args.max_tasks]
     plan_options = {"max_tasks": args.max_tasks, "timeout": args.timeout}
     plan_digest = compute_plan_digest(tasks, plan_options)

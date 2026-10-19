@@ -4,13 +4,15 @@ Axiom Tree-sitter AST 前端 JavaScript 接口与参数深度提炼引擎
 严格符合 WHATWG Fetch API 与 Axios 客户端调用规范：
 1. fetch(url, { method: 'POST', body: ... }) 动词重写与载荷提炼；
 2. axios.post(url, data) 载荷提炼 vs axios.get(url, { params: ... }) 配置提炼；
-3. 压缩单行代码词法作用域恢复。
+3. 支持动态二元加号拼接 (BinaryExpression) 与模板字符串语法树展开；
+4. 压缩单行代码词法作用域恢复。
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import Any, List, Optional, Set
+from typing import Any, List, Optional, Set, Tuple
 import tree_sitter_javascript
 from tree_sitter import Language, Parser
 
@@ -63,6 +65,77 @@ class JSEndpointExtractor:
             raise FileNotFoundError(f"Source file not found: {p}")
         code = p.read_text(encoding="utf-8", errors="ignore")
         return self.parse_code(code, file_path=str(p))
+
+    def _resolve_path_expression(self, node: Any) -> Tuple[Optional[str], List[str]]:
+        """
+        从 AST 节点递归解析路径字符串及其内嵌参数
+        支持：字符串字面量、二元加号拼接与 ES6 模板字符串
+        """
+        if node is None:
+            return None, []
+
+        node_type = node.type
+
+        # 1. 普通字符串字面量: "/api/v1/users"
+        if node_type == "string":
+            raw = node.text.decode("utf-8", errors="ignore").strip("'\"")
+            return raw, []
+
+        # 2. ES6 模板字符串: `/api/v1/users/${userId}/profile`
+        if node_type == "template_string":
+            raw = node.text.decode("utf-8", errors="ignore").strip("`")
+            params = re.findall(r"\$\{([a-zA-Z0-9_$.]+)\}", raw)
+            normalized = re.sub(r"\$\{([a-zA-Z0-9_$.]+)\}", r"{\1}", raw)
+            return normalized, params
+
+        # 3. 标识符变量 (路径占位符): userId
+        if node_type == "identifier":
+            name = node.text.decode("utf-8", errors="ignore").strip()
+            return f"{{{name}}}", [name]
+
+        # 4. 成员表达式属性: user.id
+        if node_type == "member_expression":
+            name = node.text.decode("utf-8", errors="ignore").strip()
+            return f"{{{name}}}", [name]
+
+        # 5. 二元加号拼接: "/api/v1/users/" + userId + "/profile"
+        if node_type == "binary_expression":
+            op_node = node.child_by_field_name("operator")
+            op_text = op_node.text.decode("utf-8", errors="ignore").strip() if op_node else ""
+            if not op_text:
+                for ch in node.children:
+                    if ch.type == "+":
+                        op_text = "+"
+                        break
+            if op_text != "+":
+                return None, []
+
+            left = node.child_by_field_name("left") or (node.named_children[0] if node.named_children else None)
+            right = node.child_by_field_name("right") or (node.named_children[1] if len(node.named_children) > 1 else None)
+            if not left or not right:
+                return None, []
+
+            left_path, left_params = self._resolve_path_expression(left)
+            right_path, right_params = self._resolve_path_expression(right)
+            if left_path is None or right_path is None:
+                return None, []
+
+            return left_path + right_path, left_params + right_params
+
+        # 6. 括号包装表达式: (('/api/' + id))
+        if node_type == "parenthesized_expression":
+            if node.named_children:
+                return self._resolve_path_expression(node.named_children[0])
+            return None, []
+
+        # 7. 函数调用穿透: encodeURIComponent(id)
+        if node_type == "call_expression":
+            c_args = node.child_by_field_name("arguments")
+            if c_args and c_args.named_children:
+                return self._resolve_path_expression(c_args.named_children[0])
+            return "{param}", []
+
+        return None, []
 
     def _extract_params_from_node(
         self,
@@ -128,15 +201,15 @@ class JSEndpointExtractor:
             if prop_name in HTTP_METHODS:
                 method = prop_name
 
-            # 寻找首个字符串参数作为 path
+            # 寻找首个字符串或拼接表达式作为 path
             arg_idx = 0
             for idx, arg in enumerate(named_args):
-                if arg.type in ("string", "template_string"):
-                    raw_p = arg.text.decode("utf-8", errors="ignore").strip("'\"`")
-                    if raw_p.startswith("/") or "api" in raw_p.lower():
-                        path = raw_p
-                        arg_idx = idx
-                        break
+                p_str, p_params = self._resolve_path_expression(arg)
+                if p_str and (p_str.startswith("/") or "api" in p_str.lower()):
+                    path = p_str
+                    params.extend(p_params)
+                    arg_idx = idx
+                    break
 
             # 参数提炼
             if path and len(named_args) > (arg_idx + 1):
@@ -166,10 +239,11 @@ class JSEndpointExtractor:
             fname = func_node.text.decode("utf-8", errors="ignore").lower()
             if fname in {"fetch", "request"}:
                 # 场景 A: fetch('/api/path', { method: 'POST', body: ... })
-                if named_args and named_args[0].type in ("string", "template_string"):
-                    raw_p = named_args[0].text.decode("utf-8", errors="ignore").strip("'\"`")
-                    if raw_p.startswith("/") or "api" in raw_p.lower():
-                        path = raw_p
+                if named_args and named_args[0].type != "object":
+                    p_str, p_params = self._resolve_path_expression(named_args[0])
+                    if p_str and (p_str.startswith("/") or "api" in p_str.lower()):
+                        path = p_str
+                        params.extend(p_params)
 
                     # 第二参数为 RequestInit 配置项
                     if len(named_args) > 1 and named_args[1].type == "object":
@@ -197,7 +271,10 @@ class JSEndpointExtractor:
                             if k and v:
                                 k_text = k.text.decode("utf-8", errors="ignore").strip("'\"`").lower()
                                 if k_text == "url":
-                                    path = v.text.decode("utf-8", errors="ignore").strip("'\"`")
+                                    p_str, p_params = self._resolve_path_expression(v)
+                                    if p_str:
+                                        path = p_str
+                                        params.extend(p_params)
                                 elif k_text in ("method", "type"):
                                     method = v.text.decode("utf-8", errors="ignore").strip("'\"`").upper()
                                 elif k_text in ("data", "body", "params"):
