@@ -105,8 +105,37 @@ class D2CapabilityEnforcementNegativeContractTests(unittest.TestCase):
             allowed_tools=["ffuf"],
         )
 
-        # 预期 HttpTransport 支持传入 skill 上下文
-        transport = HttpTransport(skill_context=restricted_skill)  # type: ignore
+        # 预期 HttpTransport 支持传入 skill 上下文；授权范围同时给齐，
+        # 以确保本用例单独隔离“能力门禁”（否则会先命中授权范围缺失门禁，
+        # 无法证伪能力门禁是否真实生效）。
+        transport = HttpTransport(  # type: ignore
+            skill_context=restricted_skill,
+            scope=ResearchScope(target_domain="127.0.0.1"),
+        )
 
         with self.assertRaises(ToolCapabilityViolationError):
             transport.request(method="GET", url="http://127.0.0.1:8080/api/test")
+
+    def test_06_http_transport_without_skill_context_fails_closed(self) -> None:
+        """【契约 6 / 矩阵 A】仅缺失技能能力上下文（scope 有效）必须在物理 subprocess.run 之前 Fail-Closed。
+
+        输入矩阵：skill_context=None，scope=有效本地 ResearchScope。
+        这样才单独隔离“能力门禁”这一安全属性：若实现只检查 scope 而放过缺失的能力上下文，
+        本用例会以“未抛异常”或“代之以授权类异常”确定性失败。
+        预期：ToolCapabilityViolationError，且物理执行边界 subprocess.run 永不被调用。
+        """
+        if ToolCapabilityViolationError is None:
+            self.fail("RED: 生产代码尚未定义 ToolCapabilityViolationError 结构化异常，无法断言能力门禁")
+
+        from unittest import mock
+        from axiom.tools import curl_adapter
+
+        # 仅缺少能力上下文；授权范围完整有效
+        transport = HttpTransport(scope=ResearchScope(target_domain="127.0.0.1"))
+
+        with mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+            with self.assertRaises(ToolCapabilityViolationError):
+                transport.request("GET", "http://127.0.0.1:8080/api/test")
+
+        # 物理执行边界必须在缺失能力上下文时被拒绝：subprocess.run 永不被调用
+        run_mock.assert_not_called()

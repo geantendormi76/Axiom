@@ -1,69 +1,137 @@
 {
   "$schema": "https://repomix.com/schemas/latest/schema.json",
   "input": {
-    "maxFileSize": 2000000
+    "maxFileSize": 500000
   },
   "output": {
-    "filePath": "tmp/repomix/project-handoff.xml",
+    "filePath": "tmp/repomix/axiom-core.xml",
     "filePathStyle": "target-relative",
     "style": "xml",
     "compress": true,
+    "headerText": "【AXIOM CORE REVIEW PACK】\n\n用途：让外部评审者（GPT）在有限上下文中理解 Axiom 的架构、约束、现状与核心实现，并给出重构方案。\n阅读顺序：instruction 文件（GPT-PROJECT-BRIEF）→ HANDOFF.md → docs/adr → 核心源码。\n说明：\n- 代码默认使用 Repomix 结构压缩（保留签名/文档串）；dispatch/discovery/detector_audit/scope/transport 保留完整实现。\n- 测试不在本包内；见 docs/ai/TEST-INVENTORY.md。\n- payload 目录与 canary 流水线未纳入；完整源码见 2_.json。\n禁止：把任何外部扫描器二进制接入出网链；放宽授权精确匹配；自动提交；武器化。",
+    "instructionFilePath": "docs/ai/GPT-PROJECT-BRIEF.md",
     "patterns": [
-      { "pattern": "**/tests/**/*", "directoryStructureOnly": true },
-      { "pattern": "**/test_*.py", "directoryStructureOnly": true },
-      { "pattern": "**/*_test.rs", "directoryStructureOnly": true },
-      { "pattern": "**/*.test.*", "directoryStructureOnly": true },
-      { "pattern": "**/__pycache__/**", "directoryStructureOnly": true },
-      { "pattern": "HANDOFF.md", "compress": false },
-      { "pattern": "README.md", "compress": false },
-      { "pattern": "configs/**/*", "compress": false },
-      { "pattern": "**/Cargo.toml", "compress": false },
-      { "pattern": "**/pyproject.toml", "compress": false },
-      { "pattern": "**/package.json", "compress": false },
-      { "pattern": "docs/adr/*.md", "compress": false },
-      { "pattern": "docs/adr/ai/*.md", "compress": false }
+      {
+        "pattern": "README.md",
+        "compress": false
+      },
+      {
+        "pattern": "HANDOFF.md",
+        "compress": false
+      },
+      {
+        "pattern": "THIRD_PARTY_NOTICES.md",
+        "compress": false
+      },
+      {
+        "pattern": "docs/**/*.md",
+        "compress": false
+      },
+      {
+        "pattern": "python/packages/core/src/axiom/oracle/dispatch.py",
+        "compress": false
+      },
+      {
+        "pattern": "python/packages/core/src/axiom/recon/discovery.py",
+        "compress": false
+      },
+      {
+        "pattern": "python/packages/core/src/axiom/brain/detector_audit.py",
+        "compress": false
+      },
+      {
+        "pattern": "python/packages/core/src/axiom/brain/scope.py",
+        "compress": false
+      },
+      {
+        "pattern": "python/packages/core/src/axiom/tools/transport.py",
+        "compress": false
+      },
+      {
+        "pattern": "python/packages/core/src/axiom/tools/curl_adapter.py",
+        "compress": false
+      }
     ],
     "fileSummary": true,
     "directoryStructure": true,
-    "includeFullDirectoryStructure": true,
+    "includeFullDirectoryStructure": false,
     "includeEmptyDirectories": false,
     "files": true,
-    "removeComments": true,
+    "removeComments": false,
     "removeEmptyLines": true,
     "showLineNumbers": false,
     "truncateBase64": true
   },
   "include": [
-    "HANDOFF.md",
     "README.md",
-    "Cargo.toml",
-    "rust-toolchain.toml",
-    "package.json",
-    "pnpm-workspace.yaml",
-    ".agents/skills/**/*",
-    "crates/**/*",
-    "python/**/*",
-    "node/**/*",
-    "tools/**/*",
-    "configs/**/*",
+    "HANDOFF.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/STATUS.md",
     "docs/adr/*.md",
-    "docs/adr/ai/*.md"
+    "docs/research/2026-10-REFACTOR-ROADMAP.md",
+    "docs/research/PHASE0-D1-D12-PATCH-PLAN.md",
+    "docs/research/P0-BENCHMARK-2026-10.md",
+    "docs/ai/**/*.md",
+    "python/pyproject.toml",
+    "python/packages/core/pyproject.toml",
+    "python/packages/core/src/axiom/brain/scope.py",
+    "python/packages/core/src/axiom/brain/detector_audit.py",
+    "python/packages/core/src/axiom/brain/hypothesis.py",
+    "python/packages/core/src/axiom/tools/transport.py",
+    "python/packages/core/src/axiom/tools/curl_adapter.py",
+    "python/packages/core/src/axiom/tools/capability.py",
+    "python/packages/core/src/axiom/tools/ratelimit.py",
+    "python/packages/core/src/axiom/tools/contracts.py",
+    "python/packages/core/src/axiom/recon/probe.py",
+    "python/packages/core/src/axiom/recon/crawl.py",
+    "python/packages/core/src/axiom/recon/discovery.py",
+    "python/packages/core/src/axiom/recon/download.py",
+    "python/packages/core/src/axiom/recon/tasks.py",
+    "python/packages/core/src/axiom/recon/campaign.py",
+    "python/packages/core/src/axiom/oracle/dispatch.py",
+    "python/packages/core/src/axiom/oracle/invariant.py",
+    "python/packages/core/src/axiom/oracle/detectors/__init__.py",
+    "python/packages/core/src/axiom/verifier/fresh_verifier.py",
+    "python/packages/core/src/axiom/verifier/candidate_verification.py",
+    "python/packages/core/src/axiom/gates/verification.py",
+    "python/packages/core/src/axiom/gates/bounty_eligibility.py",
+    "python/packages/core/src/axiom/reporting/models.py",
+    "python/packages/core/src/axiom/reporting/projector.py",
+    "python/packages/core/src/axiom/reporting/narratives.py",
+    "python/packages/core/src/axiom/findings/models.py",
+    "python/packages/core/src/axiom/ast/models.py",
+    "python/packages/core/src/axiom/ast/extractor.py",
+    "python/packages/core/src/axiom/audit/checkpoint.py",
+    "python/scripts/run_targeted_audit.py",
+    "python/scripts/campaign.py",
+    "tools/audit/g01_static_audit.py",
+    "configs/examples/*.json",
+    "configs/schemas/*.json",
+    "third_party/README.md"
   ],
   "ignore": {
     "useGitignore": true,
     "useDotIgnore": true,
     "useDefaultPatterns": true,
     "customPatterns": [
-      "tmp/**",
+      "configs/local/**",
       "artifacts/**",
-      "**/node_modules/**",
-      "**/dist/**",
-      "**/target/**",
-      "**/.venv/**",
-      "**/__pycache__/**",
-      "tools/repomix/**",
+      "tmp/**",
       "models/**",
-      "data/**"
+      "data/**",
+      "third_party/seclists/**",
+      "python/.venv/**",
+      "**/node_modules/**",
+      "**/__pycache__/**",
+      "**/.pytest_cache/**",
+      "**/.ruff_cache/**",
+      "**/*.pyc",
+      "**/*.onnx",
+      "**/*.png",
+      "**/*.jpg",
+      "docs/adr/0006-*",
+      "docs/adr/0007-*",
+      "docs/ai/TEST-INVENTORY.md"
     ]
   },
   "security": {

@@ -1,0 +1,7 @@
+repo = https://github.com/danielmiessler/SecLists
+path = Discovery/Web-Content/raft-small-directories.txt
+commit = bdfc3d03ea5ddba63d991c501f8da7a40da1a26c
+fetched_at = 2026-10-20
+license = MIT (see LICENSE)
+used_by = python/scripts/recon_discover.py --wordlist; python/scripts/campaign.py --mine-params
+param_wordlist = Discovery/Web-Content/burp-parameter-names.txt

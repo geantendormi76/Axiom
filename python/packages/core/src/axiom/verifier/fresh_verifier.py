@@ -81,13 +81,23 @@ class FreshSandboxVerifier:
         verifier_id: str = "fresh-verifier-prime",
         scope: Optional[ResearchScope] = None,
         timeout_seconds: int = 10,
-        sandbox_id: str = "fresh-sandbox-001"
+        sandbox_id: str = "fresh-sandbox-001",
+        skill_context: Optional[object] = None,
     ):
         self.verifier_id = verifier_id
         self.scope = scope
         self.timeout_seconds = timeout_seconds
         self.sandbox_id = sandbox_id
         self.credential_epoch = 1
+        # 能力溯源 (Capability Provenance)：复验器作为**独立物理执行方**必须自带
+        # 显式能力上下文，否则物理出口 CapabilityEnforcementGate Fail-Closed。
+        # 来源为仓库内 canonical 技能注册表声明（不发明、不硬编码、不隐式豁免）；
+        # 无任何技能声明 curl 时保持 None —— 物理出口继续拒绝（fail-closed）。
+        if skill_context is None:
+            from axiom.tools.capability import canonical_capability_context
+
+            skill_context = canonical_capability_context("curl")
+        self.skill_context = skill_context
 
     def verify_poc(
         self,
@@ -117,7 +127,8 @@ class FreshSandboxVerifier:
             tool_type=ToolType.CURL,
             spec=spec,
             policy=policy,
-            task_id="FRESH-REPLAY-VERIFY"
+            task_id="FRESH-REPLAY-VERIFY",
+            skill_context=self.skill_context,
         )
 
         # 2. 独立调用底层 Tool Gateway 物理发包
@@ -160,7 +171,8 @@ class FreshSandboxVerifier:
             headers=tool_result.response_headers,
             payload=parsed_payload,
             status_code=tool_result.status_code,
-            response_text=body_text
+            response_text=body_text,
+            latency_ms=tool_result.latency_ms,
         )
 
         markers_matched = True

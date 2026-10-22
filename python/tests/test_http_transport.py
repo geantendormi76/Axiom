@@ -13,12 +13,13 @@ import unittest
 from fixtures.local_server_fixture import LocalFixtureServer
 from axiom.brain.scope import ResearchScope
 from axiom.tools.transport import HttpTransport
+from fixtures.capability_fixture import capability_context
 
 
 class TestHttpTransport(unittest.TestCase):
     def setUp(self) -> None:
         self.scope = ResearchScope(target_domain="127.0.0.1")
-        self.transport = HttpTransport(scope=self.scope)
+        self.transport = HttpTransport(scope=self.scope, skill_context=capability_context())
 
     def test_01_post_uses_json_payload(self) -> None:
         """【契约 1】POST 动词下 payload 自动序列化为 JSON 物理发包"""
@@ -172,3 +173,150 @@ class TestHttpTransport(unittest.TestCase):
                         transport.request(method, url)
                 # 门禁必须在物理发包前拒绝：subprocess.run 永不被调用
                 run_mock.assert_not_called()
+
+    def test_07_http_transport_without_scope_fails_closed(self) -> None:
+        """【契约 7 / 矩阵 B】仅缺失 ResearchScope（能力上下文有效且明确允许 curl）必须 Fail-Closed。
+
+        输入矩阵：skill_context 有效且 allowed_tools 包含 curl，scope=None。
+        这样才单独隔离“授权范围门禁”这一安全属性：能力门禁已通过，仍必须因缺失授权范围拒绝。
+        预期：AuthorizationPrerequisiteError，且物理执行边界 subprocess.run 永不被调用。
+        """
+        from unittest import mock
+        from axiom.brain.scope import AuthorizationPrerequisiteError
+        from axiom.skills.contracts import SkillMetadata, SkillSurface
+        from axiom.tools import curl_adapter
+
+        curl_skill = SkillMetadata(
+            name="http-recon",
+            description="Capability context that explicitly allows curl",
+            surface=SkillSurface.API,
+            attack_class="recon",
+            allowed_tools=["curl"],  # 能力门禁应通过
+        )
+
+        # 仅缺少授权范围；能力上下文完整有效
+        transport = HttpTransport(skill_context=curl_skill)
+
+        with mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+            with self.assertRaises(AuthorizationPrerequisiteError):
+                transport.request("GET", "http://127.0.0.1:8080/api/test")
+
+        # 门禁必须在缺失授权范围时拒绝：subprocess.run 永不被调用
+        run_mock.assert_not_called()
+
+    def test_08_missing_both_contexts_is_rejected_before_subprocess(self) -> None:
+        """【契约 8 / 矩阵 C】两种上下文同时缺失：必须被拒绝且无物理副作用。
+
+        输入矩阵：skill_context=None，scope=None。
+        本用例只断言“被明确拒绝、无物理副作用”，不强行固定究竟由哪一条门禁优先表达
+        （生产实现采用确定性优先级：授权范围门禁先于能力门禁，实测抛出
+        AuthorizationPrerequisiteError）。
+        """
+        from unittest import mock
+        from axiom.brain.scope import AuthorizationPrerequisiteError
+        from axiom.tools.contracts import ToolCapabilityViolationError
+        from axiom.tools import curl_adapter
+
+        transport = HttpTransport()
+
+        with mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+            with self.assertRaises((ToolCapabilityViolationError, AuthorizationPrerequisiteError)):
+                transport.request("GET", "http://127.0.0.1:8080/api/test")
+
+        run_mock.assert_not_called()
+
+    def test_09_complete_context_allows_physical_execution(self) -> None:
+        """【正向对照】能力上下文与授权范围齐备时，门禁不得成为无条件阻断器。
+
+        输入矩阵：skill_context 显式允许 curl + 有效本地 scope + 本地 fixture 服务器。
+        本用例保证负向测试不是因为“门禁永远拒绝”而徒然通过（防伪绿），
+        同时给出 35-D 生产调用者迁移后的期望形态。
+        """
+        from axiom.skills.contracts import SkillMetadata, SkillSurface
+
+        curl_skill = SkillMetadata(
+            name="http-recon",
+            description="Capability context that explicitly allows curl",
+            surface=SkillSurface.API,
+            attack_class="recon",
+            allowed_tools=["curl"],
+        )
+        scope = ResearchScope(target_domain="127.0.0.1", allowed_methods=["GET"])
+        transport = HttpTransport(scope=scope, skill_context=curl_skill)
+
+        with LocalFixtureServer() as fixture:
+            result = transport.request(method="GET", url=f"{fixture.base_url}/ok")
+
+        self.assertEqual(result.status_code, 200)
+
+    def test_10_facade_yields_priority_to_physical_boundary(self) -> None:
+        """【契约 10 / DEC-3】能力不足与 RoE 违规同时成立时，门面不得抢占异常优先级。
+
+        冻结顺序（DEC-3）为 Scope 存在性 → RoE → 能力上下文存在性 → allowed_tools。
+        因此当两者同时违反时，必须由物理出口先报目标授权类异常（AuthorizationPrerequisiteError），
+        门面不得提前将其降级为能力异常。
+        """
+        from unittest import mock
+        from axiom.brain.scope import AuthorizationPrerequisiteError
+        from axiom.skills.contracts import SkillMetadata, SkillSurface
+        from axiom.tools import curl_adapter
+
+        ffuf_only = SkillMetadata(
+            name="fuzz-only",
+            description="Only ffuf is granted; curl must be rejected",
+            surface=SkillSurface.API,
+            attack_class="fuzz",
+            allowed_tools=["ffuf"],
+        )
+        scope = ResearchScope(
+            target_domain="example.test",
+            allowed_methods=["GET"],
+            authorization_record=None,
+        )
+        transport = HttpTransport(scope=scope, skill_context=ffuf_only)
+
+        with mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+            with self.assertRaises(AuthorizationPrerequisiteError):
+                transport.request("GET", "https://example.test/")
+
+        run_mock.assert_not_called()
+
+    def test_11_capability_rejection_originates_at_physical_boundary(self) -> None:
+        """【契约 11 / R3-c】能力拒绝必须由物理出口产生，而非门面。
+
+        断言两点：① 异常类型仍为 ToolCapabilityViolationError（安全语义不变）；
+        ② 抛出链中确实出现 curl_adapter.py 帧，证明拒绝源自物理边界而非门面。
+        否则“统一由出口处理”只是约定，无法证伪。
+        """
+        from unittest import mock
+        from axiom.skills.contracts import SkillMetadata, SkillSurface
+        from axiom.tools import curl_adapter
+        from axiom.tools.contracts import ToolCapabilityViolationError
+        import traceback
+
+        ffuf_only = SkillMetadata(
+            name="fuzz-only",
+            description="Only ffuf is granted; curl must be rejected",
+            surface=SkillSurface.API,
+            attack_class="fuzz",
+            allowed_tools=["ffuf"],
+        )
+        transport = HttpTransport(
+            scope=ResearchScope(target_domain="127.0.0.1"),
+            skill_context=ffuf_only,
+        )
+
+        with mock.patch.object(curl_adapter.subprocess, "run") as run_mock:
+            # 不能用 assertRaises 上下文：它会把异常 traceback 擦除（with_traceback(None)），
+            # 无法证明拒绝源自哪个模块。故手工捕获以保留真实调用栈。
+            try:
+                transport.request("GET", "http://127.0.0.1:8080/api/test")
+                self.fail("缺失能力授权却未拒绝：能力门禁失效")
+            except ToolCapabilityViolationError as exc:
+                frames = [fs.filename for fs in traceback.extract_tb(exc.__traceback__)]
+
+        self.assertTrue(
+            any(f.endswith("curl_adapter.py") for f in frames),
+            f"能力拒绝必须由物理出口产生，实际调用栈未经过 curl_adapter.py: {frames}",
+        )
+        run_mock.assert_not_called()

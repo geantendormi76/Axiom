@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Tuple
 
-_IDENT_TYPES = ("identifier", "property_identifier")
+_IDENT_TYPES = ("identifier", "property_identifier", "string")
 
 
 @dataclass

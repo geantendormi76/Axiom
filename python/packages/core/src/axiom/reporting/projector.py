@@ -211,15 +211,29 @@ class ReportProjector:
                 "### 🚨 运行受阻警报 (Run Blocked)",
                 f"> **阻断原因**: {self.run.block_reason or '未决依赖项阻断'}",
             ])
+        elif self.run.status == RunStatus.INCOMPLETE:
+            lines.extend([
+                "",
+                "### ⚠️ 运行未完成 (Run Incomplete)",
+                f"> **未完成原因**: {self.run.completion_reason or '存在未终态任务/未处置候选'}",
+            ])
 
         lines.extend([
             "",
             "## 2. 覆盖度核心指标 (Coverage Accounting)",
             f"- **账本单元总数**: {metrics['total_units']} 个 (有效范围内: {metrics['in_scope_units']} 个, 越界排除: {metrics['out_of_scope_units']} 个)",
-            f"- **已完成深度覆盖**: {metrics['covered_units']} 个",
+            f"- **覆盖声明 (coverage_claim)**: `{metrics['coverage_claim']}`",
+            f"- **已覆盖且有 checks**: {metrics['covered_units']} 个",
+            f"- **候选信号单元**: {metrics['candidate_units']} 个",
             f"- **受阻未决单元**: {metrics['blocked_units']} 个",
             f"- **推迟延期单元**: {metrics['deferred_units']} 个",
-            f"- **客观加权覆盖率**: **`{metrics['coverage_percentage']}%`**",
+            f"- **checks 缺失的 covered 单元**: {metrics['checks_missing_units']} 个",
+            f"- **表面计数 (modeled/eligible/executed/blocked)**: "
+            f"{metrics['modeled_surface_count']} / {metrics['eligible_surface_count']} / "
+            f"{metrics['executed_surface_count']} / {metrics['blocked_surface_count']}",
+            f"- **参数计数 (modeled/eligible/executed/blocked)**: "
+            f"{metrics['modeled_parameter_count']} / {metrics['eligible_parameter_count']} / "
+            f"{metrics['executed_parameter_count']} / {metrics['blocked_parameter_count']}",
             "",
             "## 3. 漏洞发现总览 (Findings Summary)",
             "| 裁决状态 (Verdict) | 数量 | 严重度构成 |",
@@ -347,17 +361,26 @@ class ReportProjector:
         lines = [
             "# 📊 Axiom 审计覆盖账本全景明细 (Coverage Ledger Summary)",
             "",
-            f"> **客观加权覆盖率**: **`{metrics['coverage_percentage']}%`** | **总单元数**: {metrics['total_units']} 个",
+            f"> **覆盖声明**: `{metrics['coverage_claim']}` | **总单元数**: {metrics['total_units']} 个 | "
+            f"**surface modeled/eligible/executed/blocked**: "
+            f"{metrics['modeled_surface_count']}/{metrics['eligible_surface_count']}/"
+            f"{metrics['executed_surface_count']}/{metrics['blocked_surface_count']} | "
+            f"**params modeled/eligible/executed**: "
+            f"{metrics['modeled_parameter_count']}/{metrics['eligible_parameter_count']}/"
+            f"{metrics['executed_parameter_count']}",
             "",
-            "| 覆盖单元 ID | 子系统 | 攻击类型 | 状态 | 审查路径清单 | 审查责任人 | 阻塞事实 |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| 覆盖单元 ID | 子系统 | 攻击类型 | 状态 | checks | 审查路径清单 | 审查责任人 | 阻塞事实 |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ]
         for u in self.ledger.units.values():
             effective_paths = u.reviewed_paths if u.reviewed_paths else u.starting_paths
             paths_str = "<br>".join(effective_paths) if effective_paths else "N/A"
             owner = u.owner_agent_id or "-"
             unres_str = "; ".join(f.description for f in u.unresolved) if u.unresolved else "-"
-            lines.append(f"| `{u.coverage_id}` | `{u.subsystem}` | `{u.attack_class}` | `{u.status.value}` | {paths_str} | `{owner}` | {unres_str} |")
+            checks_str = "<br>".join(
+                f"`{c.method}`:{c.result}" for c in u.checks
+            ) if u.checks else "-"
+            lines.append(f"| `{u.coverage_id}` | `{u.subsystem}` | `{u.attack_class}` | `{u.status.value}` | {checks_str} | {paths_str} | `{owner}` | {unres_str} |")
         return "\n".join(lines)
 
     def render_bounty_submission_md(self) -> str:
@@ -381,9 +404,15 @@ class ReportProjector:
             return "\n".join(lines)
 
         cleared_count = self._cleared_submission_count(confirmed)
+        auth_ref = ""
+        auth_record = getattr(self.run.scope, "authorization_record", None)
+        # 仅当授权记录**真实覆盖**本次目标时才引用项目编号（避免本地回环运行误挂真实项目号）。
+        if auth_record is not None and auth_record.is_valid_for(self.run.target_root):
+            auth_ref = str(getattr(auth_record, "approval_reference", "") or "")
         dossier_sections = [
             f"# Bug Bounty Submission Dossier: {self.run.target_root}",
             f"> Authorized Engagement Run: `{self.run.run_id}` | Confirmed Findings: `{len(confirmed)}` | Cleared for Submission Draft: `{cleared_count}`",
+            *([f"> Program Reference: `{auth_ref}`"] if auth_ref else []),
             "",
             "---",
         ]

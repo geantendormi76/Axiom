@@ -37,6 +37,7 @@ from axiom.reporting.models import CoverageLedger, ResearchRun
 from axiom.reporting.projector import ReportProjector
 from axiom.skills.registry import SkillRegistry
 from axiom.tools.transport import HttpTransport
+from fixtures.capability_fixture import capability_context
 from axiom.verifier.fresh_verifier import FreshSandboxVerifier, PoCSpecification, PoCType
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -48,7 +49,7 @@ class TestAimyA14FullChainIntegration(unittest.TestCase):
         cls.lab = AimyLabServer()
         cls.base_url = cls.lab.start()
         cls.scope = ResearchScope(target_domain="127.0.0.1", allowed_methods=["GET", "POST"])
-        cls.transport = HttpTransport(scope=cls.scope, default_timeout=5)
+        cls.transport = HttpTransport(scope=cls.scope, default_timeout=5, skill_context=capability_context())
 
     @classmethod
     def tearDownClass(cls) -> None:

@@ -94,6 +94,7 @@ class InvariantEvaluator:
         response_text: Optional[str] = None,
         is_soft_denial: bool = False,
         is_auth_differential: bool = False,
+        latency_ms: Optional[float] = None,
     ) -> InvariantEvaluation:
         inv_type = invariant.invariant_type
 
@@ -233,6 +234,137 @@ class InvariantEvaluator:
                     rationale=f"服务端返回状态码 [{status_code}]，无法直接证明认证不变量是否违背",
                     sufficiency=EvidenceSufficiency.INSUFFICIENT,
                 )
+
+        # 3. 响应标记不变量（检测算子 PoC 的确定性复现轴）
+        #    语义：声明的标记必须在响应体中**逐字**出现，才证明输入突破转义/求值
+        #    屏障进入响应流；标记缺失时底线守住（confirmed），非 2xx 则证据不足。
+        #    未声明标记时 Fail-Closed 为 inconclusive，绝不把 "无标记" 当成实锤。
+        elif inv_type == "response_marker":
+            markers = tuple(getattr(invariant, "expected_markers", ()) or ())
+            if not markers:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="inconclusive",
+                    rationale="response_marker 不变量未声明 expected_markers (Fail-Closed)："
+                    "无法在不声明观测目标的前提下声称输入屏障被击穿",
+                    sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                )
+            # 大小写不敏感比对：DB 错误签名在不同实现中大小写不一致（如 "You have an
+            # error in your SQL syntax"），但逐字串本身仍是确定性证据。
+            text = (response_text or "").lower()
+            missing = [marker for marker in markers if marker.lower() not in text]
+            # 标记回显与状态类无关：错误型 SQLi 的合法证据通常就是 5xx 报错页；
+            # 但 401/403 拒绝页与 WAF 拦截页可能回显原始 URL，不得据此判击穿。
+            denial_status = status_code in (401, 403) or 300 <= status_code < 400
+            if status_code > 0 and not denial_status and not missing:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="vulnerable",
+                    rationale=(
+                        f"审计标记逐字回显于响应体 (status={status_code})，输入未经过滤/转义"
+                        "即进入响应流，输入处理不变量被击穿"
+                    ),
+                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                )
+            if status_code > 0 and not denial_status and missing:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="confirmed",
+                    rationale=f"审计标记未回显（缺失 {len(missing)} 项），响应侧过滤/转义生效，安全不变量成立",
+                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                )
+            return InvariantEvaluation(
+                invariant_type=inv_type,
+                status="inconclusive",
+                rationale=f"服务端返回状态码 [{status_code}]（拒绝/重定向/传输失败），"
+                "无法证明标记是否被响应侧过滤",
+                sufficiency=EvidenceSufficiency.INSUFFICIENT,
+            )
+
+        # 3b. 未授权数据暴露不变量（无凭据访问 PoC 的确定性复现轴）
+        elif inv_type == "unauth_data_exposure":
+            markers = tuple(getattr(invariant, "expected_markers", ()) or ())
+            if not markers:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="inconclusive",
+                    rationale="unauth_data_exposure 未声明 expected_markers (Fail-Closed)："
+                    "无法在不声明观测数据的前提下声称未授权暴露",
+                    sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                )
+            text = (response_text or "").lower()
+            missing = [marker for marker in markers if marker.lower() not in text]
+            if status_code in (401, 403) or 300 <= status_code < 400:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="confirmed",
+                    rationale=f"未认证请求被拒绝或重定向 (status={status_code})，身份校验生效",
+                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                )
+            if 200 <= status_code < 300 and not missing:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="vulnerable",
+                    rationale="无凭据请求直接返回业务数据（PII/业务字段逐字出现），"
+                    "缺失身份校验，访问控制不变量被击穿",
+                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                )
+            if 200 <= status_code < 300:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="confirmed",
+                    rationale=f"未认证响应中未出现预期数据标记（缺失 {len(missing)} 项），"
+                    "未观察到数据暴露",
+                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                )
+            return InvariantEvaluation(
+                invariant_type=inv_type,
+                status="inconclusive",
+                rationale=f"服务端返回状态码 [{status_code}]，无法判定是否暴露业务数据",
+                sufficiency=EvidenceSufficiency.INSUFFICIENT,
+            )
+
+        # 4. 响应时间下限不变量（时间型盲注 PoC 的确定性复现轴）
+        #    语义：注入后往返耗时必须达到派发器实测的下限，才证明攻击者控制的服务端
+        #    延时真实生效；耗时不足说明延时未被执行（防御成立）。
+        elif inv_type == "response_time_floor":
+            floor = float(getattr(invariant, "expected_min_latency_ms", 0.0) or 0.0)
+            if floor <= 0 or latency_ms is None:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="inconclusive",
+                    rationale="response_time_floor 未声明 expected_min_latency_ms 或缺少实测耗时 "
+                    "(Fail-Closed)：无法声称服务端延时被执行",
+                    sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                )
+            denial_status = status_code in (401, 403) or 300 <= status_code < 400
+            if status_code <= 0 or denial_status:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="inconclusive",
+                    rationale=f"服务端返回状态码 [{status_code}]（拒绝/重定向/传输失败），"
+                    "耗时不可归因于注入载荷",
+                    sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                )
+            if latency_ms >= floor:
+                return InvariantEvaluation(
+                    invariant_type=inv_type,
+                    status="vulnerable",
+                    rationale=(
+                        f"注入后往返耗时 {latency_ms:.0f}ms 达到实测下限 {floor:.0f}ms，"
+                        "攻击者控制的延时被执行，输入处理不变量被击穿"
+                    ),
+                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                )
+            return InvariantEvaluation(
+                invariant_type=inv_type,
+                status="confirmed",
+                rationale=(
+                    f"注入后往返耗时 {latency_ms:.0f}ms 未达下限 {floor:.0f}ms，"
+                    "延时未被服务端执行，安全不变量成立"
+                ),
+                sufficiency=EvidenceSufficiency.SUFFICIENT,
+            )
 
         return InvariantEvaluation(
             invariant_type=inv_type,

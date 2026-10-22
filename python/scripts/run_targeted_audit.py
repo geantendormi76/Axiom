@@ -23,6 +23,11 @@ if str(SRC_DIR) not in sys.path:
 from axiom.ast.models import EndpointIR
 from axiom.ast.extractor import JSEndpointExtractor
 from axiom.recon.risk_engine import RiskEngine
+from axiom.oracle.dispatch import (
+    DEFAULT_FAMILY_ORDER,
+    DetectorDispatcher,
+)
+from axiom.brain.detector_audit import DetectorAuditBridge
 from axiom.ast.task import ResearchTask
 from axiom.audit.checkpoint import AuditCheckpoint, compute_plan_digest
 from axiom.audit.trace import ExecutionTraceRecorder
@@ -39,7 +44,6 @@ from axiom.findings.models import (
     CandidateFingerprint,
     CandidateStatus,
     CanonicalFactors,
-    ExecutionRecord,
     FindingRecord,
     Remediation,
     Severity,
@@ -53,23 +57,22 @@ from axiom.oracle.denial import (
     DeterministicDenialClassifier,
 )
 from axiom.reporting.models import (
-    BountySubmissionPackage,
+    CoverageCheck,
     CoverageLedger,
     CoverageStatus,
     CoverageUnit,
     ResearchRun,
     RunStatus,
+    UnresolvedFact,
 )
 from axiom.reporting.projector import ReportProjector
 from axiom.brain.canary_submission_package_integration import (
-    CanarySubmissionPackage,
     CanarySubmissionPackageBoundary,
     CanarySubmissionPackageRequest,
     SUBMISSION_PACKAGE_READY_STATUS,
 )
 # 注：BountySubmissionPackage 现由 Package Boundary 在 prepare_package 内封装，脚本不再直接引用。
 from axiom.brain.canary_submission_preparation_integration import (
-    CanarySubmissionPreparationResult,
     SUBMISSION_PREPARATION_READY,
 )
 from axiom.brain.canary_controller import CanaryController
@@ -99,6 +102,13 @@ from axiom.brain.canary_submission_review_handoff_integration import (
     CanarySubmissionReviewHandoffRequest,
 )
 from axiom.tools.transport import HttpTransport
+from axiom.tools.curl_adapter import begin_request_count, clear_request_count
+from axiom.tools.ratelimit import (
+    configure_global_concurrency,
+    configure_global_rate_limit,
+    reset_global_concurrency,
+    reset_global_rate_limit,
+)
 from axiom.verifier.candidate_verification import verify_candidate_poc
 from axiom.verifier.fresh_verifier import (
     FreshSandboxVerifier,
@@ -121,6 +131,46 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="法定授权凭证 JSON 文件路径 (缺失时外部目标保持 Fail-Closed)",
+    )
+    parser.add_argument(
+        "--detectors",
+        action="store_true",
+        help="启用检测算子派发阶段 (XSS/SQLi/SSTI/CMDi/LFI/NoSQLi/SSRF/CORS)",
+    )
+    parser.add_argument(
+        "--detector-families",
+        type=str,
+        default="",
+        help="限定检测族 (逗号分隔，如 xss,sqli)；缺省=全部已接线族",
+    )
+    parser.add_argument(
+        "--max-probes",
+        type=int,
+        default=300,
+        help="每端点检测阶段物理请求总预算上限 (默认 300)",
+    )
+    parser.add_argument(
+        "--probes-per-param",
+        type=int,
+        default=0,
+        help="每个参数独立预算上限 (0=所有参数共享 --max-probes；建议 100~200)",
+    )
+    parser.add_argument(
+        "--skip-mutation",
+        action="store_true",
+        help="跳过 F1-F9 变换族探测循环 (仅做检测算子派发，控制总发包量)",
+    )
+    parser.add_argument(
+        "--rate-limit",
+        type=float,
+        default=1.0,
+        help="全局最小请求间隔秒数 (默认 1.0；0=关闭)。对所有物理出网生效，含 Fresh 复验",
+    )
+    parser.add_argument(
+        "--max-concurrency",
+        type=int,
+        default=4,
+        help="全局同时在飞物理请求上限 (默认 4；0=不限制)",
     )
     return parser.parse_args(args)
 
@@ -251,6 +301,73 @@ def build_submission_handoff_results(
     return results
 
 
+def _build_capability_context() -> Optional[Any]:
+    """
+    为生产出网构造**可信**技能能力上下文 (Capability Provenance)，供 HttpTransport 透传
+    至物理出口 (CurlToolAdapter) 按 DEC-3 冻结顺序执行能力门禁。
+
+    可信来源（非发明）： canonical 技能注册表 `SkillRegistry`（AD-01 规范），其
+    `allowed-tools` 来自 `.agents/skills/*/SKILL.md` 的显式声明，非默认、非隐式、
+    无 issuer/签名/默认凭据。
+
+    选择规则（确定性、Fail-Closed）：
+      - 仅选取声明的 `allowed_tools` 包含本次工具类型 (CURL→"curl") 的技能；
+      - 多匹配时按 `skill_id` 确定性排序取首，不引入任何随机性；
+      - 无匹配 → 返回 None → 物理出口 `assert_skill_context_present` Fail-Closed 拒绝。
+
+    不放宽门禁、不扩大动词白名单、不跳过能力授权；缺失可信来源时保持 fail-closed。
+    """
+    from axiom.skills.registry import SkillRegistry
+    from axiom.tools.contracts import CapabilityEnforcementGate, ToolType
+
+    skill_dirs = [REPO_ROOT / ".agents" / "skills", REPO_ROOT / "skills"]
+    registered = []
+    for d in skill_dirs:
+        registered.extend(SkillRegistry.load_from_directory(d).list_all())
+
+    matching = [
+        s for s in registered
+        if CapabilityEnforcementGate.is_tool_allowed(ToolType.CURL, s.metadata.allowed_tools)
+    ]
+    if not matching:
+        return None
+    return sorted(matching, key=lambda s: s.skill_id)[0].metadata
+
+
+def _run_detectors(
+    args: argparse.Namespace,
+    transport: Any,
+    scope: Any,
+    endpoint: Any,
+    fresh_verifier: Any,
+    independent_verifier: Any,
+    run_id: str,
+) -> Any:
+    """Run detector dispatch once; keep pipeline aggregation outside."""
+    families = None
+    if args.detector_families.strip():
+        requested = {
+            item.strip().lower()
+            for item in args.detector_families.split(",")
+            if item.strip()
+        }
+        families = [f for f in DEFAULT_FAMILY_ORDER if f.value in requested]
+    dispatcher = DetectorDispatcher(
+        transport=transport,
+        scope=scope,
+        timeout=float(args.timeout),
+        max_probes=args.max_probes,
+        families=families,
+        probes_per_param=getattr(args, "probes_per_param", 0) or 0,
+    )
+    bridge = DetectorAuditBridge(
+        run_id=run_id,
+        verifier=fresh_verifier,
+        independent_verifier=independent_verifier,
+    )
+    return bridge.audit(endpoint, args.base_url, dispatcher)
+
+
 def run_pipeline(args: argparse.Namespace) -> int:
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -312,7 +429,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         else:
             raw_endpoints = extractor.parse_file(args.source_js)
         evaluated_endpoints = RiskEngine.evaluate_all(raw_endpoints)
-        
+
         neural_engine = None
         try:
             from axiom.triage.neural_infer import NeuralTriageEngine
@@ -325,7 +442,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         for ep in evaluated_endpoints:
             if neural_engine:
                 try:
-                    pred = neural_engine.predict_endpoint(ep)
+                    neural_engine.predict_endpoint(ep)
                     # 神经预测结果可在此处进一步影响优先级，当前保持与规则引擎协同
                 except Exception:
                     pass
@@ -354,12 +471,21 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     ledger = CoverageLedger(run_id=run_id)
     findings: List[FindingRecord] = []
+    # 检测阶段的物理观测累计（供 campaign 停机判定；不伪造任何数据）。
+    detector_totals: Dict[str, Any] = {
+        "probes": 0,
+        "waf_hits": 0,
+        "transport_errors": 0,
+        "status_codes": {},
+        "param_usage": [],
+    }
     # Task 28：捕获每个 Finding 的真实 FreshVerificationResult（来自实际 verifier 输出），
     # 按 finding fingerprint 绑定，供生产交接接线（build_submission_handoff_results）经
     # 11-K -> 11-L -> 11-M 契约链硬门控消费。fresh_findings 中缺失的 Finding → fresh 结果
     # 缺失 → FreshEvidenceConfirmation BLOCK → 11-M 硬门控 BLOCK → 该 Finding 草稿被阻断。
     fresh_findings: Dict[str, Any] = {}
-    known_bounty_fps = set()
+    # 跨运行去重底账：由 campaign 编排器传入历史 fingerprint（缺省为空，行为不变）。
+    known_bounty_fps = set(getattr(args, "known_fingerprints", None) or [])
     completed_task_keys: List[str] = []
 
     # 初始化断点对象与微观执行流记录器
@@ -373,7 +499,13 @@ def run_pipeline(args: argparse.Namespace) -> int:
     checkpoint_file = output_dir / "audit_checkpoint.json"
     execution_trace_file = output_dir / "execution.jsonl"
 
-    transport = HttpTransport(scope=scope, default_timeout=args.timeout)
+    # 携带可信能力上下文（源自 canonical 技能注册表 allowed-tools），使合法调用可
+    # 通过物理出口能力门禁；来源缺失时返回 None 由出口 Fail-Closed，不伪造、不默认填充。
+    transport = HttpTransport(
+        scope=scope,
+        default_timeout=args.timeout,
+        skill_context=_build_capability_context(),
+    )
     fresh_verifier = FreshSandboxVerifier(verifier_id="fresh-verifier-prime", scope=scope)
     # 独立复核法官 (身份与物理复验者 fresh-verifier-prime 严格分立)
     independent_verifier = IndependentVerifier(verifier_id="independent-verifier-audit")
@@ -392,7 +524,14 @@ def run_pipeline(args: argparse.Namespace) -> int:
             cov_id = task.get("coverage_id", f"cov-{idx}")
             attack_class = task.get("attack_class", "authorization")
             target_url = f"{args.base_url.rstrip('/')}{path}"
-
+            task_parameters = list(task.get("parameters") or [])
+            eligible_names = [
+                str(p.get("name"))
+                for p in task_parameters
+                if str(p.get("location", "")) in {"query", "path", "body", "form"}
+            ]
+            method_allowed = scope.is_method_allowed(method)
+            eligible_parameters = len(eligible_names) if method_allowed else 0
             unit = CoverageUnit(
                 coverage_id=cov_id,
                 surface="api",
@@ -402,7 +541,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 starting_paths=[path],
                 status=CoverageStatus.IN_PROGRESS,
                 reviewed_paths=[path],
-                check_refs=[f"CHK-{attack_class.upper()}"],
+                eligible=(
+                    method_allowed
+                    and (eligible_parameters > 0 or not task_parameters)
+                ),
+                modeled_parameters=len(task_parameters),
+                eligible_parameters=eligible_parameters,
             )
             ledger.add_unit(unit)
 
@@ -411,6 +555,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 path=path,
                 endpoint_id=task.get("endpoint_id", f"{method}:{path}"),
                 extracted_params=task.get("extracted_params", []),
+                param_locations={
+                    str(p.get("name")): str(p.get("location"))
+                    for p in (task.get("parameters") or [])
+                    if p.get("name") and p.get("location")
+                },
                 tags=task.get("tags", []),
                 source_file=task.get("source_file", "app.js"),
                 line=task.get("line", 1),
@@ -421,6 +570,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
             # 开启微观任务追踪
             trace_recorder.begin_task(index=idx, task=task, endpoint=endpoint)
+            request_counter = begin_request_count()
 
             try:
                 base_resp = transport.request(method=method, url=target_url)
@@ -432,6 +582,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             except Exception as exc:
                 baseline_obs = DenialObservation(status_code=0, transport_error=str(exc))
 
+            baseline_requests = request_counter.attempted
             classification = DeterministicDenialClassifier.classify(baseline_obs)
             context = ResearchLoopContext(
                 endpoint=endpoint,
@@ -439,7 +590,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 baseline_observation=baseline_obs,
                 denial_classification=classification,
             )
-            config = ResearchLoopConfig(max_turns=10, max_budget=10)
+            config = ResearchLoopConfig(
+                max_turns=0 if args.skip_mutation else 10,
+                max_budget=0 if args.skip_mutation else 10,
+            )
 
             # 驱动纯函数循环状态机 (并将事件绑定给 trace_recorder)
             loop_res = run_research_loop(
@@ -448,6 +602,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 transport=transport,
                 emit=trace_recorder.on_event,
             )
+            loop_physical = request_counter.attempted - baseline_requests
 
             task_finding: Optional[FindingRecord] = None
             if loop_res.breakthrough_achieved and loop_res.evidence_chain:
@@ -571,6 +726,132 @@ def run_pipeline(args: argparse.Namespace) -> int:
             else:
                 unit.status = CoverageStatus.COVERED
 
+            # ---------------------------------------------------------------
+            # 检测算子派发阶段（opt-in，默认关闭以保持既有契约行为不变）
+            # 信号 -> Candidate -> Fresh 双盲复验 -> 晋级 / NEEDS_VALIDATION
+            # 只有 Fresh 复现确凿且经 PromotionGate 的情形才会产生 CONFIRMED。
+            # ---------------------------------------------------------------
+            detector_outcome = None
+            detector_status = "not_run"
+            detector_error = ""
+            detector_physical = 0
+            if args.detectors:
+                try:
+                    detector_outcome = _run_detectors(
+                        args=args,
+                        transport=transport,
+                        scope=scope,
+                        endpoint=endpoint,
+                        fresh_verifier=fresh_verifier,
+                        independent_verifier=independent_verifier,
+                        run_id=run_id,
+                    )
+                    detector_status = (
+                        "confirmed"
+                        if detector_outcome.has_confirmed
+                        else "candidate"
+                        if detector_outcome.findings
+                        else "no_signal"
+                        if detector_outcome.batch.probes_used > 0
+                        else "not_executed"
+                    )
+                    findings.extend(detector_outcome.findings)
+                    fresh_findings.update(detector_outcome.fresh_results)
+                    detector_totals["probes"] += detector_outcome.batch.probes_used
+                    detector_totals["waf_hits"] += detector_outcome.batch.waf_hits
+                    detector_totals["transport_errors"] += detector_outcome.batch.transport_errors
+                    for code, count in detector_outcome.batch.status_codes.items():
+                        detector_totals["status_codes"][code] = (
+                            detector_totals["status_codes"].get(code, 0) + count
+                        )
+                    if detector_outcome.batch.param_usage:
+                        detector_totals["param_usage"].append(
+                            {
+                                "endpoint": endpoint.endpoint_id,
+                                "usage": detector_outcome.batch.param_usage,
+                            }
+                        )
+                    if detector_outcome.findings:
+                        unit.status = (
+                            CoverageStatus.COVERED
+                            if detector_outcome.has_confirmed
+                            else CoverageStatus.CANDIDATE
+                        )
+                        if task_finding is None:
+                            task_finding = detector_outcome.findings[0]
+                    print(
+                        f"    [detectors] probes={detector_outcome.batch.probes_used} "
+                        f"hits={len(detector_outcome.batch.vulnerable_hits)} "
+                        f"findings={len(detector_outcome.findings)} "
+                        f"budget_exhausted={detector_outcome.batch.budget_exhausted}"
+                    )
+                except Exception as exc:
+                    detector_status = "error"
+                    detector_error = f"{type(exc).__name__}: {exc}"
+                detector_physical = (
+                    request_counter.attempted - baseline_requests - loop_physical
+                )
+
+            # Executed parameter count is derived from per-parameter usage when
+            # available; "*" groups cover all eligible params for that task.
+            executed_parameters = 0
+            if detector_outcome is not None:
+                for key, usage in detector_outcome.batch.param_usage.items():
+                    used = int(usage.get("used", 0) or 0)
+                    if used <= 0:
+                        continue
+                    if key == "*":
+                        executed_parameters = max(executed_parameters, len(eligible_names))
+                    else:
+                        executed_parameters += 1
+            elif loop_physical > 0:
+                executed_parameters = len(eligible_names)
+            unit.executed_parameters = min(eligible_parameters, executed_parameters)
+
+            detector_declared = (
+                detector_outcome.batch.probes_used if detector_outcome is not None else 0
+            )
+            detector_extra_physical = max(0, detector_physical - detector_declared)
+            loop_extra_physical = max(0, loop_physical - loop_res.probes_dispatched)
+            requests_unattributed = max(
+                0, request_counter.attempted - baseline_requests - loop_physical - detector_physical
+            )
+            requests_verified = (
+                request_counter.attempted == request_counter.completed + request_counter.failed
+                and loop_physical >= loop_res.probes_dispatched
+                and detector_physical >= detector_declared
+            )
+            case.metadata["detector"] = {
+                "ran": bool(args.detectors),
+                "status": detector_status,
+                "error": detector_error,
+                "probes": detector_declared,
+                "hits": len(detector_outcome.batch.vulnerable_hits) if detector_outcome else 0,
+                "findings": len(detector_outcome.findings) if detector_outcome else 0,
+                "has_confirmed": bool(detector_outcome.has_confirmed) if detector_outcome else False,
+                "budget_exhausted": bool(detector_outcome.batch.budget_exhausted) if detector_outcome else False,
+                "extra_physical": detector_extra_physical,
+                "family_usage": (
+                    list(detector_outcome.batch.family_usage)
+                    if detector_outcome is not None
+                    else []
+                ),
+            }
+            case.metadata["request_metrics"] = {
+                "baseline": baseline_requests,
+                "loop_declared": loop_res.probes_dispatched,
+                "loop_physical": loop_physical,
+                "loop_extra_physical": loop_extra_physical,
+                "detector_declared": detector_declared,
+                "detector_physical": detector_physical,
+                "detector_extra_physical": detector_extra_physical,
+                "requests": request_counter.attempted,
+                "completed": request_counter.completed,
+                "failed": request_counter.failed,
+                "unattributed": requests_unattributed,
+                "verified": requests_verified,
+            }
+
             elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
             # 构造 ResearchExecutionResult 并触发 trace 实时持久化落盘
@@ -582,24 +863,111 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     interpretation=turn.get("family", ""),
                     mutation_reason=turn.get("rationale", ""),
                 )
-            if loop_res.breakthrough_achieved:
+            if detector_status == "confirmed":
                 decision = ResearchDecision(
                     status="vulnerable",
-                    rationale=loop_res.evidence_chain.verdict_rationale if loop_res.evidence_chain else "Vulnerability confirmed",
+                    rationale="Detector candidate independently reproduced and promoted",
                     sufficiency=EvidenceSufficiency.SUFFICIENT,
+                    boundary_verdict="breached",
+                    finding_verdict="confirmed",
+                    reason_code="CONFIRMED",
+                )
+            elif detector_status == "candidate":
+                decision = ResearchDecision(
+                    status="candidate",
+                    rationale="Detector produced a candidate; not confirmed",
+                    sufficiency=EvidenceSufficiency.PARTIAL,
+                    boundary_verdict="unknown",
+                    finding_verdict="candidate",
+                    reason_code="DETECTOR_CANDIDATE",
+                )
+            elif loop_res.breakthrough_achieved:
+                decision = ResearchDecision(
+                    status="vulnerable",
+                    rationale=loop_res.evidence_chain.verdict_rationale if loop_res.evidence_chain else "Candidate breakthrough",
+                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                    boundary_verdict="breached",
+                    finding_verdict="candidate",
+                    reason_code="BREAKTHROUGH",
+                )
+            elif detector_status == "error":
+                decision = ResearchDecision(
+                    status="inconclusive",
+                    rationale=f"DETECTOR_ERROR: {detector_error}",
+                    sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                    boundary_verdict="not_assessed",
+                    reason_code="DETECTOR_ERROR",
+                )
+            elif loop_physical + detector_physical == 0:
+                decision = ResearchDecision(
+                    status="inconclusive",
+                    rationale="ZERO_PROBES: no probe request executed; boundary not assessed",
+                    sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                    boundary_verdict="not_assessed",
+                    reason_code="ZERO_PROBES",
+                )
+            elif detector_status == "no_signal":
+                decision = ResearchDecision(
+                    status="no_signal",
+                    rationale="Detector executed and observed no signal; boundary not assessed",
+                    sufficiency=EvidenceSufficiency.PARTIAL,
+                    boundary_verdict="not_assessed",
+                    reason_code="DETECTOR_NO_SIGNAL",
                 )
             elif str(loop_res.final_verdict.value).upper() == "REJECTED":
                 decision = ResearchDecision(
-                    status="confirmed",
-                    rationale="Security boundary held, probe rejected",
-                    sufficiency=EvidenceSufficiency.SUFFICIENT,
+                    status="no_signal",
+                    rationale="No signal observed; target boundary not assessed",
+                    sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                    boundary_verdict="not_assessed",
+                    reason_code="NO_SIGNAL",
                 )
             else:
                 decision = ResearchDecision(
                     status="inconclusive",
-                    rationale="Probe inconclusive",
+                    rationale=getattr(loop_res, "reason_code", "") or "Probe inconclusive",
                     sufficiency=EvidenceSufficiency.INSUFFICIENT,
+                    boundary_verdict="not_assessed",
+                    reason_code=getattr(loop_res, "reason_code", "") or "INCONCLUSIVE",
                 )
+            # D10: attach a real, evidence-bearing check before trace finalization.
+            probe_physical = loop_physical + detector_physical
+            if detector_status == "error":
+                check_result = "detector_error"
+                check_status = CoverageStatus.BLOCKED
+            elif detector_status == "confirmed":
+                check_result = "signal_confirmed"
+                check_status = CoverageStatus.COVERED
+            elif detector_status == "candidate" or loop_res.breakthrough_achieved:
+                check_result = "signal_candidate"
+                check_status = CoverageStatus.CANDIDATE
+            elif probe_physical > 0:
+                check_result = "no_signal"
+                check_status = CoverageStatus.COVERED
+            else:
+                check_result = "not_executed"
+                check_status = CoverageStatus.BLOCKED
+
+            check = CoverageCheck(
+                check_id=f"CHK-{task_id}-{check_result}",
+                method="http",
+                result=check_result,
+                evidence_ref=f"execution:{run_id}:{task_id}",
+            )
+            unit.checks.append(check)
+            unit.check_refs = [check.check_id]
+            unit.status = check_status
+            if check_status == CoverageStatus.BLOCKED:
+                unit.unresolved.append(
+                    UnresolvedFact(
+                        fact_id=f"FACT-{task_id}",
+                        description=f"Coverage check result: {check_result}",
+                        blocking_reason=(
+                            detector_error or "no probe request executed"
+                        ),
+                    )
+                )
+
             case.set_decision(decision)
 
             exec_res = ResearchExecutionResult(
@@ -617,6 +985,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 elapsed_ms=elapsed_ms,
                 finding=task_finding,
             )
+            clear_request_count()
 
             # 实时原子保存断点到 audit_checkpoint.json
             completed_task_keys.append(task_id)
@@ -630,8 +999,38 @@ def run_pipeline(args: argparse.Namespace) -> int:
         target_scope=run.scope.target_domain,
         fresh_results=fresh_findings,
     )
-    # 3. 驱动战报只读投影原子化落盘
-    run.status = RunStatus.COMPLETED
+    # 3. D11: compute run completion from task/unit terminal facts.
+    coverage_metrics = ledger.compute_metrics()
+    unfinished_units = [
+        u for u in ledger.units.values()
+        if u.status in {CoverageStatus.IN_PROGRESS, CoverageStatus.PLANNED}
+    ]
+    blocked_units = [
+        u for u in ledger.units.values()
+        if u.status == CoverageStatus.BLOCKED
+    ]
+    completed_all_tasks = len(completed_task_keys) >= len(tasks)
+    incomplete_reasons = []
+    if not completed_all_tasks:
+        incomplete_reasons.append(
+            f"tasks_completed={len(completed_task_keys)}/{len(tasks)}"
+        )
+    if unfinished_units:
+        incomplete_reasons.append(f"unfinished_units={len(unfinished_units)}")
+    if blocked_units:
+        incomplete_reasons.append(f"blocked_units={len(blocked_units)}")
+
+    if incomplete_reasons:
+        run.status = RunStatus.INCOMPLETE
+        run.completion_reason = "; ".join(incomplete_reasons)
+    else:
+        run.status = RunStatus.COMPLETED
+        run.completion_reason = None
+    run.coverage_claim = str(coverage_metrics.get("coverage_claim", "unknown"))
+    # Persist the final run verdict; per-task checkpoints were saved while EXECUTING.
+    checkpoint.run = run
+    checkpoint.save_atomic(checkpoint_file)
+
     projector = ReportProjector(
         run=run,
         ledger=ledger,
@@ -639,6 +1038,17 @@ def run_pipeline(args: argparse.Namespace) -> int:
         submission_handoff_results=submission_handoff_results,
     )
     projected = projector.project_all(output_dir)
+
+    detector_metrics_path = output_dir / "detection-metrics.json"
+    try:
+        tmp_metrics = detector_metrics_path.with_suffix(".json.tmp")
+        tmp_metrics.write_text(
+            json.dumps(detector_totals, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        tmp_metrics.replace(detector_metrics_path)
+    except OSError:
+        pass
 
     print(f"[+] 审计完成！Run ID: {run_id}")
     print(f"  ├─ 执行任务数: {len(tasks)}")
@@ -655,7 +1065,14 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
 def main() -> int:
     args = parse_args()
-    return run_pipeline(args)
+    # 全局出网节流：作用于本进程内**所有**物理请求（探测 / 检测算子 / Fresh 复验）。
+    configure_global_rate_limit(args.rate_limit)
+    configure_global_concurrency(args.max_concurrency)
+    try:
+        return run_pipeline(args)
+    finally:
+        reset_global_rate_limit()
+        reset_global_concurrency()
 
 
 if __name__ == "__main__":

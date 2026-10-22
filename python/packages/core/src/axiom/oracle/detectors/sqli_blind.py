@@ -14,11 +14,6 @@ import urllib.parse
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    import requests
-except ImportError:
-    requests = None
-
 
 class _NoOpSession:
     """Fail-closed transport placeholder when no session is injected."""

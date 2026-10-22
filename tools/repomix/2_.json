@@ -1,105 +1,93 @@
 {
   "$schema": "https://repomix.com/schemas/latest/schema.json",
-
   "input": {
     "maxFileSize": 500000
   },
-
   "output": {
-    "filePath": "tmp/repomix/project-handoff.xml",
+    "filePath": "tmp/repomix/axiom-full.xml",
     "filePathStyle": "target-relative",
     "style": "xml",
-
     "compress": true,
-
-    "headerText": "【AXIOM AI SESSION HANDOFF PACKAGE】\n\n目标：恢复工程状态，而非复制完整源码。\n优先读取 HANDOFF.md、Architecture Decisions、Contract 文档。\n源码只包含当前阶段必要模块。\n测试只保留契约结构与关键测试。",
-    
+    "headerText": "【AXIOM FULL SOURCE PACK】\n\n用途：需要逐文件给出重构补丁时使用。\n说明：\n- 测试/ payload 目录 / canary 流水线 / 历史推理模块只保留结构，不含全文。\n- 核心实现文件保留完整代码。\n- 授权与安全约束见 docs/ai/GPT-PROJECT-BRIEF.md 与 HANDOFF.md（若未随包，请先读 1_.json 的输出）。",
+    "instructionFilePath": "docs/ai/GPT-PROJECT-BRIEF.md",
+    "patterns": [
+      { "pattern": "README.md", "compress": false },
+      { "pattern": "HANDOFF.md", "compress": false },
+      { "pattern": "docs/ai/**/*.md", "compress": false },
+      { "pattern": "python/tests/**/*", "directoryStructureOnly": true },
+      { "pattern": "python/packages/core/src/axiom/brain/canary_*.py", "directoryStructureOnly": true },
+      { "pattern": "python/packages/core/src/axiom/brain/reasoning.py", "directoryStructureOnly": true },
+      { "pattern": "python/packages/core/src/axiom/brain/attack_graph.py", "directoryStructureOnly": true },
+      { "pattern": "python/packages/core/src/axiom/brain/attack_tree.py", "directoryStructureOnly": true },
+      { "pattern": "python/packages/core/src/axiom/oracle/payloads/**/*", "directoryStructureOnly": true },
+      { "pattern": "python/packages/core/src/axiom/oracle/detectors/_*_payloads.py", "directoryStructureOnly": true },
+      { "pattern": "python/packages/core/src/axiom/audit/trace.py", "compress": true },
+      { "pattern": "python/packages/core/src/axiom/brain/scope.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/tools/transport.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/tools/curl_adapter.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/oracle/dispatch.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/recon/discovery.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/recon/tasks.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/recon/campaign.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/brain/detector_audit.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/verifier/fresh_verifier.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/gates/verification.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/reporting/models.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/reporting/projector.py", "compress": false },
+      { "pattern": "python/packages/core/src/axiom/reporting/narratives.py", "compress": false },
+      { "pattern": "python/scripts/run_targeted_audit.py", "compress": false },
+      { "pattern": "python/scripts/campaign.py", "compress": false }
+    ],
     "fileSummary": true,
     "directoryStructure": true,
-    "includeFullDirectoryStructure": true,
-
+    "includeFullDirectoryStructure": false,
     "includeEmptyDirectories": false,
-
     "files": true,
-
     "removeComments": false,
     "removeEmptyLines": true,
-
     "showLineNumbers": false,
     "truncateBase64": true
   },
-
-
   "include": [
-
-    "HANDOFF.md",
-
     "README.md",
-
-    "docs/ai/*.md",
-
-
-    "python/packages/core/src/axiom/brain/canary_runtime_boundary.py",
-    "python/packages/core/src/axiom/brain/canary_controller.py",
-
-
-    "python/packages/core/src/axiom/**/*boundary*.py",
-    "python/packages/core/src/axiom/**/*contract*.py",
-
-
-    "python/tests/test_*contract*.py",
-
-    "python/tests/**/*canary*.py",
-
-
-    "**/pyproject.toml",
-    "**/Cargo.toml",
-    "**/package.json",
-
-    "pnpm-workspace.yaml",
-    "rust-toolchain.toml"
-
+    "HANDOFF.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/ai/**/*.md",
+    "python/pyproject.toml",
+    "python/packages/core/pyproject.toml",
+    "python/packages/core/src/axiom/**/*.py",
+    "python/scripts/*.py",
+    "python/tests/**/*.py",
+    "tools/audit/*.py",
+    "configs/examples/*.json",
+    "configs/schemas/*.json",
+    "third_party/README.md"
   ],
-
-
   "ignore": {
-
     "useGitignore": true,
     "useDotIgnore": true,
     "useDefaultPatterns": true,
-
     "customPatterns": [
-
-      "tmp/**",
+      "configs/local/**",
       "artifacts/**",
-
-      "**/__pycache__/**",
-
-      "**/node_modules/**",
-
-      "**/dist/**",
-
-      "**/target/**",
-
-      "**/.venv/**",
-
+      "tmp/**",
       "models/**",
-
       "data/**",
-
-      "python/packages/core/src/**",
-
-      "!python/packages/core/src/axiom/brain/**"
-
+      "third_party/seclists/**",
+      "python/.venv/**",
+      "**/node_modules/**",
+      "**/__pycache__/**",
+      "**/.pytest_cache/**",
+      "**/.ruff_cache/**",
+      "**/*.pyc",
+      "**/*.onnx",
+      "**/*.png",
+      "**/*.jpg"
     ]
   },
-
-
   "security": {
     "enableSecurityCheck": true
   },
-
-
   "tokenCount": {
     "encoding": "o200k_base"
   }

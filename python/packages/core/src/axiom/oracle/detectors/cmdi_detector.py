@@ -37,21 +37,17 @@ import re
 import statistics
 import time
 import urllib.parse
-from typing import List, Optional
+from typing import Optional
 
 from axiom.utils.logging import get_logger
-
-try:  # requests 为可选依赖: 仅用于导出 _Timeout 哨兵, 绝不裸用其发包
-    import requests  # noqa: F401
-except ImportError:  # pragma: no cover - requests unavailable
-    requests = None
 
 
 class _Timeout(Exception):
     """Fallback network-timeout sentinel when requests is unavailable."""
 
 
-_TIMEOUT = getattr(requests, "Timeout", _Timeout) if requests is not None else _Timeout
+# 传输层超时哨兵：Axiom 只通过注入的 sess 出网，不依赖 requests。
+_TIMEOUT = _Timeout
 
 
 class _NoOpSession:
@@ -155,6 +151,13 @@ def _probe_output(url: str, param: str, sess, timeout: float, waf_name: Optional
     hits = 0
     total = 0
     result = {"vulnerable": False, "type": "output", "evidence": [], "payload": None}
+    try:
+        baseline = sess.get(build_url(url, param, CLEAN_VALUE), timeout=timeout)
+        baseline_text = getattr(baseline, "text", "") or ""
+    except Exception:
+        # Fail closed: without a baseline we cannot distinguish command output
+        # from static page text (e.g. the word "Linux" in normal HTML).
+        return 0, 0, result
     for entry in seeds:
         payload = entry["payload"]
         indicator = entry.get("indicator")
@@ -164,12 +167,12 @@ def _probe_output(url: str, param: str, sess, timeout: float, waf_name: Optional
         except Exception as e:
             logger.debug("cmdi payload %s: %s", payload[:15], e)
             continue
-        if indicator and indicator in r.text:
+        if indicator and indicator in r.text and indicator not in baseline_text:
             hits += 1
             result["evidence"].append("cmdi: %s => %s" % (payload[:15], indicator))
             result["payload"] = payload
         for pat, label in OUTPUT_INDICATORS:
-            if re.search(pat, r.text):
+            if re.search(pat, r.text) and not re.search(pat, baseline_text):
                 hits += 1
                 result["evidence"].append("cmdi: %s matched <%s>" % (payload[:15], label))
                 result["payload"] = payload

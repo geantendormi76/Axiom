@@ -11,11 +11,6 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-try:
-    import requests
-except ImportError:
-    requests = None
-
 
 class _NoOpSession:
     """Fail-closed transport placeholder when no session is injected."""

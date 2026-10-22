@@ -19,6 +19,7 @@ from axiom.brain.hypothesis import (
 from axiom.brain.research_loop import ResearchLoopConfig, ResearchLoopContext, run_research_loop
 from axiom.brain.scope import ResearchScope
 from axiom.oracle.denial import DenialObservation, DeterministicDenialClassifier
+from axiom.tools.capability import canonical_capability_context
 from axiom.tools.transport import HttpTransport
 
 
@@ -128,7 +129,10 @@ class ResearchTaskAdapter:
             eff_base = base_url or "http://127.0.0.1"
             parsed_url = urlparse(eff_base)
             scope = ResearchScope(target_domain=parsed_url.hostname or "127.0.0.1")
-            transport = HttpTransport(scope=scope)
+            transport = HttpTransport(
+                scope=scope,
+                skill_context=canonical_capability_context("curl"),
+            )
             target_url = f"{eff_base.rstrip('/')}{endpoint.path}"
 
             try:

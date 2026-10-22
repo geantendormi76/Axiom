@@ -32,6 +32,27 @@ class CapabilityEnforcementGate:
     """
 
     @staticmethod
+    def assert_skill_context_present(skill_context: Any, tool_type: Any = None) -> None:
+        """
+        【Fail-Closed 契约】强制断言技能能力上下文 (Capability Provenance) 已显式提供。
+
+        缺失 skill_context 意味着本次物理调用没有任何可证明的工具授权来源，
+        属能力授权缺失 (而非目标授权缺失)，因此复用 ToolCapabilityViolationError，
+        不借用 RoE/授权范围类异常。
+        拒绝必须发生在任何物理执行副作用（临时文件、子进程 spawn、socket）之前。
+        """
+        if skill_context is None:
+            tool_str = (
+                CapabilityEnforcementGate._normalize_tool_name(tool_type)
+                if tool_type is not None else "<unspecified tool>"
+            )
+            raise ToolCapabilityViolationError(
+                f"Capability violation: physical execution of tool '{tool_str}' requires an "
+                f"explicit skill capability context (allowed_tools provenance); "
+                f"skill_context is None. No implicit exemption is granted."
+            )
+
+    @staticmethod
     def _normalize_tool_name(tool: Any) -> str:
         if isinstance(tool, ToolType):
             return tool.value.lower()

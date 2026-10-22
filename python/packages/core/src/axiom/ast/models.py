@@ -27,6 +27,9 @@ class EndpointIR:
     line: int = 0
     is_dynamic: bool = False
     extracted_params: List[str] = field(default_factory=list)
+    param_locations: Dict[str, str] = field(default_factory=dict)
+    header_params: List[str] = field(default_factory=list)
+    cookie_params: List[str] = field(default_factory=list)
     tags: List[str] = field(default_factory=list)
     risk_score: float = 0.0
     confidence: float = 1.0

@@ -84,6 +84,7 @@ class ResearchLoopResult:
     breakthrough_achieved: bool
     aborted: bool
     abort_reason: Optional[str] = None
+    reason_code: str = ""
 
 
 def format_poc_curl(variant: TransformationVariant) -> str:
@@ -426,22 +427,33 @@ def run_research_loop(
     # 异常单射硬化：严禁将 429 限流与网络断流错误归纳为 REJECTED (防守成功)
     if breakthrough:
         final_verdict = EvidenceVerdict.CANDIDATE
+        reason_code = "BREAKTHROUGH"
     elif signal is not None and signal.is_aborted:
         final_verdict = EvidenceVerdict.INCONCLUSIVE
+        reason_code = "ABORTED"
     elif llm_failed:
         final_verdict = EvidenceVerdict.INCONCLUSIVE
+        reason_code = "LLM_FAILED"
+    elif probes_count == 0 and not executed_status_codes:
+        # D1: 没有发出任何探测请求，不得把“未测试”归纳为 REJECTED（防守成功）。
+        final_verdict = EvidenceVerdict.INCONCLUSIVE
+        reason_code = "ZERO_PROBES"
     elif executed_status_codes and any(sc == 429 for sc in executed_status_codes) and not any(200 <= sc <= 299 for sc in executed_status_codes):
         final_verdict = EvidenceVerdict.RATE_LIMITED
+        reason_code = "RATE_LIMITED"
     elif executed_status_codes and all(sc == 0 for sc in executed_status_codes):
         final_verdict = EvidenceVerdict.TRANSPORT_FAILED
+        reason_code = "TRANSPORT_FAILED"
     else:
         final_verdict = EvidenceVerdict.REJECTED
+        reason_code = "NO_SIGNAL"
 
     _emit(ResearchEventType.LOOP_END, {
         "final_verdict": final_verdict.value,
         "turns_executed": turn_index,
         "probes_dispatched": probes_count,
         "breakthrough_achieved": breakthrough,
+        "reason_code": reason_code,
     })
 
     return ResearchLoopResult(
@@ -453,4 +465,5 @@ def run_research_loop(
         breakthrough_achieved=breakthrough,
         aborted=signal.is_aborted if signal else False,
         abort_reason=signal.reason if signal else None,
+        reason_code=reason_code,
     )

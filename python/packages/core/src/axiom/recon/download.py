@@ -30,6 +30,7 @@ from axiom.recon.evidence_binding import (
     artifact_provenance_ref,
     bind_artifact_provenance,
 )
+from axiom.tools.capability import canonical_capability_context
 from axiom.tools.transport import HttpTransport
 
 DEFAULT_USER_AGENT = (
@@ -155,7 +156,10 @@ class JavaScriptDownloader:
         self.scope = scope
 
         # 统一门面依赖：所有实际出网 100% 委托 HttpTransport (底层即 Tool Gateway)。
-        self.transport = transport or HttpTransport(scope=self.scope)
+        self.transport = transport or HttpTransport(
+            scope=self.scope,
+            skill_context=canonical_capability_context("curl"),
+        )
 
     def download_single(self, url: str) -> DownloadRecord:
         """执行单文件下载、原子落盘与密码学存证

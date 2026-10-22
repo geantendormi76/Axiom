@@ -158,7 +158,10 @@ class TestCanonicalTransportLayer:
         import axiom.tools.transport as _transport_mod
         monkeypatch.setattr(_transport_mod.CurlToolAdapter, "execute", rec)
 
-        t = HttpTransport(default_timeout=5)
+        # 物理出口要求显式本地 scope + 能力溯源（真实来源，非豁免）。
+        from fixtures.capability_fixture import capability_context, local_scope
+
+        t = HttpTransport(default_timeout=5, scope=local_scope(), skill_context=capability_context())
         resp = t.request("GET", "http://offline.local/?id=1")
 
         assert isinstance(resp, TransportResponse)
@@ -297,39 +300,18 @@ class TestNoRequestsSessionFallback:
         )
 
     def test_no_session_created_when_transport_absent(self):
-        """With sess=None, the detector must NOT instantiate requests.Session()."""
+        """With sess=None, the detector must NOT instantiate any network session.
+
+        硬化后更严格：算子模块**根本不再导入 requests**（无第二出口可借），
+        因此这里直接断言模块不存在该属性，并验证 sess=None 时 fail-closed。
+        """
         from axiom.oracle.detectors import sql_injection
 
-        created = {"count": 0}
-
-        class _FakeSession:
-            verify = False
-
-            def __init__(self, *a, **k):
-                created["count"] += 1
-
-            def get(self, url, timeout=None):
-                return _Resp(200, "<html><body>clean</body></html>")
-
-            def post(self, url, data=None, timeout=None):
-                return _Resp(200, "<html><body>clean</body></html>")
-
-        fake_requests = types.SimpleNamespace(
-            Session=lambda *a, **k: _FakeSession(),
-            Timeout=type("_Timeout", (Exception,), {}),
+        assert not hasattr(sql_injection, "requests"), (
+            "detector must not import requests at all (single egress invariant)"
         )
-        original = sql_injection.requests
-        sql_injection.requests = fake_requests
-        try:
-            result = sql_injection.check(
-                "http://offline.local/?id=1", "id", sess=None, timeout=5.0
-            )
-        finally:
-            sql_injection.requests = original
-
-        assert created["count"] == 0, (
-            "transport absent must not create a requests.Session (got %d)"
-            % created["count"]
+        result = sql_injection.check(
+            "http://offline.local/?id=1", "id", sess=None, timeout=5.0
         )
         assert result["vulnerable"] is False
 
@@ -340,17 +322,12 @@ class TestTransportAbsentFailClosedWithNoOp:
     def test_noop_path_without_requests_library(self):
         from axiom.oracle.detectors import sql_injection
 
-        original = sql_injection.requests
-        sql_injection.requests = None  # simulate requests unavailable
-        try:
-            result = sql_injection.check(
-                "http://offline.local/?id=1", "id", sess=None, timeout=5.0
-            )
-        finally:
-            sql_injection.requests = original
-
-        # NoOpSession.get/post raise; the detector must fail closed, not crash,
-        # and must not open any network socket.
+        # 算子已彻底移除 requests 依赖：无论库是否安装，均只能经注入的 sess 出网。
+        assert not hasattr(sql_injection, "requests")
+        result = sql_injection.check(
+            "http://offline.local/?id=1", "id", sess=None, timeout=5.0
+        )
+        # NoOpSession.get/post raise；算子必须 fail closed，不崩溃、不开 socket。
         assert result["vulnerable"] is False
         assert result["type"] is None
 

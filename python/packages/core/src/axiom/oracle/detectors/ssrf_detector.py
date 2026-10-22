@@ -10,11 +10,6 @@ import string
 import urllib.parse
 from typing import Any, Dict, List, Optional
 
-try:
-    import requests
-except ImportError:
-    requests = None
-
 
 class _NoOpSession:
     """Fail-closed transport placeholder when no session is injected."""

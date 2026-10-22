@@ -31,17 +31,13 @@ from typing import List, Optional, Tuple
 
 from axiom.utils.logging import get_logger
 
-try:  # requests 为可选依赖: Axiom 通过注入的 sess 传输层出网, 不裸用 requests
-    import requests
-except ImportError:  # pragma: no cover - requests unavailable
-    requests = None
-
 
 class _Timeout(Exception):
     """Fallback network-timeout sentinel when requests is unavailable."""
 
 
-_TIMEOUT = getattr(requests, "Timeout", _Timeout) if requests is not None else _Timeout
+# 传输层超时哨兵：Axiom 只通过注入的 sess 出网，不依赖 requests。
+_TIMEOUT = _Timeout
 
 
 class _NoOpSession:

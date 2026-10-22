@@ -10,6 +10,8 @@ Invar 生产级 cURL 工具适配器 (Production Curl Tool Adapter)
 
 import subprocess
 import time
+from contextvars import ContextVar
+from dataclasses import dataclass
 import tempfile
 import os
 import shlex
@@ -23,7 +25,44 @@ from axiom.tools.contracts import (
     ToolExecutionStatus,
     CapabilityEnforcementGate,
 )
+from axiom.tools.ratelimit import (
+    get_global_concurrency_limiter,
+    get_global_rate_limiter,
+)
 from axiom.brain.scope import ResearchScope, RoEEnforcementGate
+
+
+@dataclass
+class RequestCounter:
+    """Per-task physical request counter (attempted/completed/failed).
+
+    This counts actual `curl` subprocess starts at the single physical egress,
+    including redirect hops and fresh-verification replays. It is not an event
+    log and has no persistence; the caller reads it before trace finalization.
+    """
+
+    attempted: int = 0
+    completed: int = 0
+    failed: int = 0
+
+
+_ACTIVE_REQUEST_COUNTER: ContextVar[Optional[RequestCounter]] = ContextVar(
+    "axiom_request_counter", default=None
+)
+
+
+def begin_request_count() -> RequestCounter:
+    counter = RequestCounter()
+    _ACTIVE_REQUEST_COUNTER.set(counter)
+    return counter
+
+
+def clear_request_count() -> None:
+    _ACTIVE_REQUEST_COUNTER.set(None)
+
+
+def current_request_count() -> Optional[RequestCounter]:
+    return _ACTIVE_REQUEST_COUNTER.get()
 
 
 class CurlToolAdapter:
@@ -83,28 +122,41 @@ class CurlToolAdapter:
 
     @classmethod
     def execute(cls, request: ToolRequest, scope: Optional[ResearchScope] = None) -> ToolResult:
-        # 0. 技能工具能力准入门禁前置校验 (Capability Enforcement Gate)
-        if request.skill_context is not None:
-            allowed = getattr(request.skill_context, "allowed_tools", None)
-            name = getattr(request.skill_context, "name", None)
-            CapabilityEnforcementGate.assert_tool_allowed(
-                tool_type=request.tool_type,
-                allowed_tools=allowed,
-                skill_name=name,
-            )
+        # 0. 授权范围存在性门禁 (Fail-Closed)：缺失 scope 时在任何物理副作用之前拒绝。
+        RoEEnforcementGate.assert_scope_present(scope)
 
         # 1. 物理网络触达前最后一毫秒执行 RoE 前置校验
-        if scope is not None:
-            RoEEnforcementGate.assert_allowed(
-                url=request.spec.url,
-                method=request.spec.method,
-                scope=scope
-            )
+        RoEEnforcementGate.assert_allowed(
+            url=request.spec.url,
+            method=request.spec.method,
+            scope=scope
+        )
+
+        # 2. 技能工具能力上下文与准入校验 (Capability Enforcement Gate, Fail-Closed)
+        #    门禁顺序约定：先证目标合法（授权范围 + RoE），再证工具被授权；两者均为物理
+        #    执行前置条件，同时违反时确定性优先报告目标授权类异常。
+        #    缺失 skill_context 不再静默放行，直接由能力门禁拒绝。
+        CapabilityEnforcementGate.assert_skill_context_present(
+            request.skill_context, tool_type=request.tool_type
+        )
+        allowed = getattr(request.skill_context, "allowed_tools", None)
+        name = getattr(request.skill_context, "name", None)
+        CapabilityEnforcementGate.assert_tool_allowed(
+            tool_type=request.tool_type,
+            allowed_tools=allowed,
+            skill_name=name,
+        )
 
         # 2. Scheme 白名单校验
         parsed_url = urlparse(request.spec.url)
         if parsed_url.scheme.lower() not in request.policy.allowed_schemes:
             raise ValueError(f"Scheme '{parsed_url.scheme}' not allowed by execution policy")
+
+        # 2.5 全局出网节流（唯一物理出口处的进程级限速）：在门禁全部通过后、
+        #     创建临时文件与派生进程之前执行，确保被拒绝的请求不占用节流配额。
+        limiter = get_global_rate_limiter()
+        if limiter is not None:
+            limiter.wait()
 
         # 3. 准备响应体、响应头以及执行期专用的安全临时配置文件 (-K)
         body_fd, body_path = tempfile.mkstemp(prefix="invar_curl_body_")
@@ -146,13 +198,28 @@ class CurlToolAdapter:
 
             redacted_command_str = " ".join(shlex.quote(c) for c in redacted_flags)
 
-            proc = subprocess.run(
-                actual_cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=request.policy.timeout_seconds + 2
-            )
+            # 2.6 全局并发闸门：限制同时在飞的物理请求数（不改变门禁顺序）。
+            concurrency = get_global_concurrency_limiter()
+            if concurrency is not None:
+                concurrency.acquire()
+            counter = current_request_count()
+            if counter is not None:
+                counter.attempted += 1
+            try:
+                proc = subprocess.run(
+                    actual_cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    timeout=request.policy.timeout_seconds + 2
+                )
+            finally:
+                if concurrency is not None:
+                    concurrency.release()
+            if counter is not None:
+                counter.completed += 1
+                if proc.returncode != 0:
+                    counter.failed += 1
             elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
             # 6. 读取物理原始字节
@@ -172,10 +239,17 @@ class CurlToolAdapter:
                 if proc.returncode == 28:
                     status = ToolExecutionStatus.TIMEOUT
 
+                # 部分响应：连接超时/传输中断但已收到头与体时，保留观测到的状态码。
+                # 状态仍标记 TIMEOUT/FAILED，status_code 只表达"服务端实际回了什么"。
+                partial_status = (
+                    effective_status_code
+                    if (raw_bytes or headers_dict) and effective_status_code
+                    else None
+                )
                 return ToolResult.create(
                     status=status,
                     raw_bytes=raw_bytes,
-                    status_code=effective_status_code if status != ToolExecutionStatus.TIMEOUT else None,
+                    status_code=partial_status,
                     response_headers=headers_dict,
                     latency_ms=elapsed_ms,
                     redacted_command=redacted_command_str,
@@ -194,6 +268,9 @@ class CurlToolAdapter:
             )
 
         except subprocess.TimeoutExpired:
+            counter = current_request_count()
+            if counter is not None:
+                counter.failed += 1
             elapsed_ms = (time.perf_counter() - t_start) * 1000.0
             return ToolResult.create(
                 status=ToolExecutionStatus.TIMEOUT,
@@ -205,6 +282,12 @@ class CurlToolAdapter:
                 error_message=f"Execution timed out after {request.policy.timeout_seconds}s"
             )
         except Exception as exc:
+            counter = current_request_count()
+            if (
+                counter is not None
+                and counter.attempted > counter.completed + counter.failed
+            ):
+                counter.failed += 1
             elapsed_ms = (time.perf_counter() - t_start) * 1000.0
             return ToolResult.create(
                 status=ToolExecutionStatus.FAILED,

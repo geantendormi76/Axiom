@@ -12,6 +12,7 @@ from axiom.oracle.detectors.sql_injection import check as _sql_check_ref  # noqa
 from fixtures.aimy_lab_server import AimyLabServer
 from axiom.brain.scope import ResearchScope
 from axiom.tools.transport import HttpTransport
+from fixtures.capability_fixture import capability_context
 
 from axiom.oracle.detectors import (
     cmdi_detector,
@@ -27,7 +28,7 @@ class TestAimyA13LabVerification(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.scope = ResearchScope(target_domain="127.0.0.1")
-        cls.transport = HttpTransport(scope=cls.scope, default_timeout=5)
+        cls.transport = HttpTransport(scope=cls.scope, default_timeout=5, skill_context=capability_context())
         cls.lab = AimyLabServer()
         cls.base_url = cls.lab.start()
 

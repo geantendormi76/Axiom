@@ -15,6 +15,13 @@ from axiom.recon.evidence_binding import (
     bind_artifact_provenance,
 )
 from axiom.recon.risk_engine import RiskEngine
+from axiom.recon.probe import (
+    HostProbeEngine,
+    HostProbeResult,
+    ProbeRecord,
+    load_hosts_file,
+    write_probe_artifacts,
+)
 from axiom.recon.ast_worker import run_ast_worker
 
 __all__ = [
@@ -26,6 +33,11 @@ __all__ = [
     "safe_filename",
     "destination_path",
     "RiskEngine",
+    "HostProbeEngine",
+    "HostProbeResult",
+    "ProbeRecord",
+    "load_hosts_file",
+    "write_probe_artifacts",
     "run_ast_worker",
     "bind_artifact_provenance",
     "artifact_provenance_ref",

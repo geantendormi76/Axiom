@@ -14,6 +14,9 @@ from axiom.oracle.detectors.nosqli_detector import check as nosqli_check
 from axiom.oracle.detectors.ssti_detector import check as ssti_check
 from axiom.oracle.detectors.deserialization_detector import check as deser_check
 from axiom.oracle.detectors.lfi_scanner import check as lfi_check
+from axiom.oracle.detectors.cors_scanner import check as cors_check
+from axiom.oracle.detectors.ssrf_detector import check as ssrf_check
+from axiom.oracle.detectors.xxe_detector import check as xxe_check
 
 __all__ = [
     "cmdi_check",
@@ -24,4 +27,7 @@ __all__ = [
     "ssti_check",
     "deser_check",
     "lfi_check",
+    "cors_check",
+    "ssrf_check",
+    "xxe_check",
 ]

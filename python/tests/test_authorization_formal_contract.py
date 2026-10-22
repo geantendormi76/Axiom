@@ -283,10 +283,16 @@ def test_pipeline_derives_scope_from_record_via_spy() -> None:
         assert isinstance(captured.get("authorization_record"), CanaryAuthorizationRecord)
 
 
-def test_pipeline_without_record_keeps_legacy_defaults() -> None:
+def test_pipeline_without_record_keeps_legacy_defaults(monkeypatch) -> None:
     """【AUTH-FORMAL-7】无授权记录时，run_pipeline 保留原有安全默认
-    （allowed_methods=GET/POST/PUT），不发明新字段、不放宽边界。"""
+    （allowed_methods=GET/POST/PUT），不发明新字段、不放宽边界。
+
+    【R2 隔离】本用例验证的是“默认授权路径不存在”时的行为，因此用 monkeypatch 把
+    axiom.brain.scope.DEFAULT_AUTHORIZATION_PATH 指向临时目录下不存在的路径，
+    不依赖 configs/local/authorized_canary.json 是否存在于工作区，也不修改授权配置。
+    """
     import run_targeted_audit as _rtl
+    import axiom.brain.scope as _scope_mod
 
     captured: dict = {}
 
@@ -297,6 +303,12 @@ def test_pipeline_without_record_keeps_legacy_defaults() -> None:
 
     with _tempfile.TemporaryDirectory() as wd:
         tmp = _Path(wd)
+        # 隔离后：默认真实路径确定不存在 → load_authorization_record(None) 返回 None
+        monkeypatch.setattr(
+            _scope_mod,
+            "DEFAULT_AUTHORIZATION_PATH",
+            tmp / "configs" / "local" / "authorized_canary.json",
+        )
         tasks_path = tmp / "tasks.json"
         tasks_path.write_text(_json.dumps({"tasks": []}), encoding="utf-8")
         out_dir = tmp / "out"

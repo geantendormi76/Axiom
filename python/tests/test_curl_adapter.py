@@ -19,16 +19,22 @@ from axiom.brain import (
     RoEBoundaryViolationError,
     OutOfScopeError,
 )
+from fixtures.capability_fixture import capability_context, local_scope
 
 class CurlToolAdapterTests(unittest.TestCase):
+
+    def setUp(self) -> None:
+        # DEC-3 / ADR 0005：物理出口要求显式 scope + 能力溯源（真实来源，非豁免）。
+        self.scope = local_scope()
+        self.cap = capability_context()
 
     def test_01_curl_adapter_ok_response_and_raw_bytes(self) -> None:
         """【契约 1】访问本地测试桩 /ok，捕获真实 200、原生标头与物理原始字节"""
         with LocalFixtureServer() as fixture:
             spec = HttpSendSpec(method="GET", url=f"{fixture.base_url}/ok")
-            req = ToolRequest(tool_type=ToolType.CURL, spec=spec)
+            req = ToolRequest(tool_type=ToolType.CURL, spec=spec, skill_context=self.cap)
 
-            res = CurlToolAdapter.execute(req)
+            res = CurlToolAdapter.execute(req, scope=self.scope)
             self.assertEqual(res.status, ToolExecutionStatus.SUCCESS)
             self.assertEqual(res.status_code, 200)
             self.assertIn(b"fixture_ready", res.raw_bytes)
@@ -41,13 +47,13 @@ class CurlToolAdapterTests(unittest.TestCase):
         with LocalFixtureServer() as fixture:
             # 1. 403
             spec_403 = HttpSendSpec(method="GET", url=f"{fixture.base_url}/forbidden")
-            res_403 = CurlToolAdapter.execute(ToolRequest(tool_type=ToolType.CURL, spec=spec_403))
+            res_403 = CurlToolAdapter.execute(ToolRequest(tool_type=ToolType.CURL, spec=spec_403, skill_context=self.cap), scope=self.scope)
             self.assertEqual(res_403.status_code, 403)
             self.assertEqual(res_403.status, ToolExecutionStatus.SUCCESS)
 
             # 2. 404
             spec_404 = HttpSendSpec(method="GET", url=f"{fixture.base_url}/not_found")
-            res_404 = CurlToolAdapter.execute(ToolRequest(tool_type=ToolType.CURL, spec=spec_404))
+            res_404 = CurlToolAdapter.execute(ToolRequest(tool_type=ToolType.CURL, spec=spec_404, skill_context=self.cap), scope=self.scope)
             self.assertEqual(res_404.status_code, 404)
             self.assertEqual(res_404.status, ToolExecutionStatus.SUCCESS)
 
@@ -55,7 +61,7 @@ class CurlToolAdapterTests(unittest.TestCase):
         """【契约 3】遇到二进制响应体，保持原始字节零转译损耗，标记 is_binary=True"""
         with LocalFixtureServer() as fixture:
             spec = HttpSendSpec(method="GET", url=f"{fixture.base_url}/binary")
-            res = CurlToolAdapter.execute(ToolRequest(tool_type=ToolType.CURL, spec=spec))
+            res = CurlToolAdapter.execute(ToolRequest(tool_type=ToolType.CURL, spec=spec, skill_context=self.cap), scope=self.scope)
             self.assertEqual(res.status_code, 200)
             self.assertTrue(res.is_binary)
             self.assertIn(b"\x00\x01\x02\x03\xff\xfe", res.raw_bytes)
@@ -66,9 +72,9 @@ class CurlToolAdapterTests(unittest.TestCase):
         with LocalFixtureServer() as fixture:
             spec = HttpSendSpec(method="GET", url=f"{fixture.base_url}/slow?delay=2.0")
             policy = ToolExecutionPolicy(timeout_seconds=1)
-            req = ToolRequest(tool_type=ToolType.CURL, spec=spec, policy=policy)
+            req = ToolRequest(tool_type=ToolType.CURL, spec=spec, policy=policy, skill_context=self.cap)
 
-            res = CurlToolAdapter.execute(req)
+            res = CurlToolAdapter.execute(req, scope=self.scope)
             self.assertEqual(res.status, ToolExecutionStatus.TIMEOUT)
             self.assertIsNone(res.status_code, "超时状态下状态码必须为 None，严禁伪造")
             self.assertIn("timed out", res.error_message.lower())
@@ -83,8 +89,8 @@ class CurlToolAdapterTests(unittest.TestCase):
                 url=f"{fixture.base_url}/echo_headers",
                 headers={"Authorization": secret_token, "Cookie": "session=sensitive_abc"}
             )
-            req = ToolRequest(tool_type=ToolType.CURL, spec=spec)
-            res = CurlToolAdapter.execute(req)
+            req = ToolRequest(tool_type=ToolType.CURL, spec=spec, skill_context=self.cap)
+            res = CurlToolAdapter.execute(req, scope=self.scope)
 
             # 1. 断言服务端物理收到了真实的凭据
             import json

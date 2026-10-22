@@ -86,6 +86,20 @@ class JSEndpointExtractor:
             raw = node.text.decode("utf-8", errors="ignore").strip("`")
             params = re.findall(r"\$\{([a-zA-Z0-9_$.]+)\}", raw)
             normalized = re.sub(r"\$\{([a-zA-Z0-9_$.]+)\}", r"{\1}", raw)
+
+            # D12: 去掉 `${this.hostServer}` / `${baseUrl}` 这类基址前缀，
+            # 否则 `/rest/...` 会变成 `{this.hostServer}/rest/...` 并被
+            # `_extract_call` 的 startswith("/") 丢弃。只处理成员表达式或
+            # 已知基址名，避免误伤 `{tenant}/api/...` 这类真实路径参数。
+            prefix = re.match(r"^\{([^{}]+)\}(?=/)", normalized)
+            if prefix:
+                prefix_name = prefix.group(1)
+                if "." in prefix_name or prefix_name.lower() in {
+                    "host", "hostserver", "baseurl", "base", "origin", "apibase"
+                }:
+                    normalized = normalized[prefix.end():]
+                    params = [p for p in params if p != prefix_name]
+
             return normalized, params
 
         # 3. 标识符变量 (路径占位符): userId
@@ -176,6 +190,60 @@ class JSEndpointExtractor:
 
         return params
 
+    def _extract_header_params(
+        self, named_args: List[Any], call_node: Any, call_contexts: List[Any]
+    ) -> List[str]:
+        """Extract top-level `headers: { ... }` keys from request config objects."""
+        names: List[str] = []
+        for arg in named_args:
+            if getattr(arg, "type", "") != "object":
+                continue
+            for pair in arg.named_children:
+                if pair.type not in ("pair", "object_property"):
+                    continue
+                k = pair.child_by_field_name("key")
+                v = pair.child_by_field_name("value")
+                if not k or not v:
+                    continue
+                key_text = k.text.decode("utf-8", errors="ignore").strip("'\"`").lower()
+                if key_text == "headers":
+                    for name in self._extract_params_from_node(v, call_node, call_contexts):
+                        if name.lower() == "cookie":
+                            continue
+                        if name not in names:
+                            names.append(name)
+        return names
+
+    def _extract_cookie_params(self, named_args: List[Any]) -> List[str]:
+        """Extract cookie names from a literal `headers: { Cookie: 'a=1; b=2' }`."""
+        names: List[str] = []
+        for arg in named_args:
+            if getattr(arg, "type", "") != "object":
+                continue
+            for pair in arg.named_children:
+                if pair.type not in ("pair", "object_property"):
+                    continue
+                k = pair.child_by_field_name("key")
+                v = pair.child_by_field_name("value")
+                if not k or not v:
+                    continue
+                key_text = k.text.decode("utf-8", errors="ignore").strip("'\"`").lower()
+                if key_text != "headers" or v.type != "object":
+                    continue
+                for header_pair in v.named_children:
+                    hk = header_pair.child_by_field_name("key")
+                    hv = header_pair.child_by_field_name("value")
+                    if not hk or not hv:
+                        continue
+                    if hk.text.decode("utf-8", errors="ignore").strip("'\"`").lower() != "cookie":
+                        continue
+                    cookie_text = hv.text.decode("utf-8", errors="ignore").strip("'\"`")
+                    for segment in cookie_text.split(";"):
+                        name = segment.split("=", 1)[0].strip()
+                        if name and name not in names:
+                            names.append(name)
+        return names
+
     def _extract_call(self, call_node: Any, file_path: str) -> Optional[EndpointIR]:
         """解构单个 call_expression 节点"""
         func_node = call_node.child_by_field_name("function")
@@ -188,6 +256,8 @@ class JSEndpointExtractor:
         method = "GET"
         path = ""
         params: List[str] = []
+        header_params: List[str] = []
+        cookie_params: List[str] = []
         call_contexts = []
         named_args = args_node.named_children
 
@@ -285,6 +355,8 @@ class JSEndpointExtractor:
         if not path or not path.startswith("/"):
             return None
 
+        header_params = self._extract_header_params(named_args, call_node, call_contexts)
+        cookie_params = self._extract_cookie_params(named_args)
         is_dynamic = "{" in path or "}" in path or "$" in path
         return EndpointIR(
             method=method,
@@ -293,6 +365,8 @@ class JSEndpointExtractor:
             line=line,
             is_dynamic=is_dynamic,
             extracted_params=sorted(list(set(params))),
+            header_params=sorted(list(set(header_params))),
+            cookie_params=sorted(list(set(cookie_params))),
             call_signature=call_sig,
             call_contexts=call_contexts,
         )

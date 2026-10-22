@@ -65,8 +65,6 @@ yarn-error.log*
 
 # ---- Disposable workspace ----
 /tmp/**/*
-!/tmp/repomix/
-!/tmp/repomix/.gitkeep
 repomix-output*.xml
 *_report.md
 *.tmp

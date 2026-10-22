@@ -36,17 +36,13 @@ from typing import Dict, List, Optional
 
 from axiom.utils.logging import get_logger
 
-try:  # requests 为可选依赖: 仅用于导出 _Timeout 哨兵, 绝不裸用其发包
-    import requests  # noqa: F401
-except ImportError:  # pragma: no cover - requests unavailable
-    requests = None
-
 
 class _Timeout(Exception):
     """Fallback network-timeout sentinel when requests is unavailable."""
 
 
-_TIMEOUT = getattr(requests, "Timeout", _Timeout) if requests is not None else _Timeout
+# 传输层超时哨兵：Axiom 只通过注入的 sess 出网，不依赖 requests。
+_TIMEOUT = _Timeout
 
 
 class _NoOpSession:
@@ -204,6 +200,22 @@ def _extract_where_blind(url: str, param: str, sess, timeout: float,
     return data
 
 
+def _neutralized_len(text: str, value: str) -> int:
+    """删掉被回显的注入值后再算长度：纯反射造成的长度差不是证据。"""
+    import html
+    import urllib.parse
+
+    if not text:
+        return 0
+    # 先反转义（回显常把 `'` 编成 `&#x27;`），再用 1 字符占位符替换注入值：
+    # 纯反射页面替换后长度回到基线长度，只有服务端真的改变内容才留下长度差。
+    stripped = html.unescape(text)
+    for variant in (value, urllib.parse.quote_plus(value), urllib.parse.quote(value)):
+        if variant:
+            stripped = stripped.replace(variant, "\x00")
+    return len(stripped)
+
+
 def check(url: str, param: str, sess: Optional[object] = None,
           timeout: float = 10.0, waf_name: Optional[str] = None) -> dict:
     """NoSQLi 检测入口 (canonical HttpTransport 注入点)。
@@ -222,14 +234,23 @@ def check(url: str, param: str, sess: Optional[object] = None,
               "confidence": "low", "confidence_score": 0.0, "confidence_votes": []}
     hits = 0
 
+    baseline_ok = True
     try:
         r_base = sess.get(build_url(url, param, "1"), timeout=timeout)
         base_len = len(r_base.text)
         base_status = r_base.status_code
     except Exception as e:
         logger.debug("nosqli baseline: %s", e)
+        baseline_ok = False
+        r_base = None
         base_len = 0
         base_status = 0
+
+    if not baseline_ok:
+        # fail-closed：没有基线就不能用"长度差/状态码差"当布尔证据。
+        result["baseline"] = "unavailable"
+        return result
+    result["baseline"] = "ok"
 
     # boolean axis
     bool_hits = 0
@@ -238,7 +259,8 @@ def check(url: str, param: str, sess: Optional[object] = None,
         payload = entry["payload"]
         try:
             r = sess.get(build_url(url, param, payload), timeout=timeout)
-            diff = abs(len(r.text) - base_len)
+            # 反射防护：先抹掉被回显的注入值，再比较长度与状态码。
+            diff = abs(_neutralized_len(r.text, payload) - _neutralized_len(r_base.text, "1"))
             if diff > 30 or r.status_code != base_status:
                 bool_hits += 1
                 result["evidence"].append("nosqli: %s (%d diff)" % (payload[:25], diff))

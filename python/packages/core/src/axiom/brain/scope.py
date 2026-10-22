@@ -469,6 +469,23 @@ class RoEEnforcementGate:
     """
 
     @classmethod
+    def assert_scope_present(cls, scope: Optional[ResearchScope]) -> None:
+        """
+        【Fail-Closed 契约】强制断言授权范围 (ResearchScope) 已显式提供。
+
+        缺失 scope 意味着本次物理执行没有任何可证明的目标授权边界，属授权前置条件
+        缺失，复用既有 AuthorizationPrerequisiteError（与“外部目标无授权记录”同类
+        语义），不借用能力缺陷类异常。
+        拒绝必须发生在任何物理执行副作用（临时文件、子进程 spawn、socket）之前。
+        """
+        if scope is None:
+            raise AuthorizationPrerequisiteError(
+                "Authorization prerequisite missing: physical network execution requires an "
+                "explicit ResearchScope (target_domain / allowed_methods / authorization_record); "
+                "scope is None. No implicit exemption is granted."
+            )
+
+    @classmethod
     def assert_allowed(
         cls,
         url: str,

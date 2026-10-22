@@ -36,17 +36,13 @@ from typing import Dict, Optional
 
 from axiom.utils.logging import get_logger
 
-try:  # requests 为可选依赖: 仅用于导出 _Timeout 哨兵, 绝不裸用其发包
-    import requests  # noqa: F401
-except ImportError:  # pragma: no cover - requests unavailable
-    requests = None
-
 
 class _Timeout(Exception):
     """Fallback network-timeout sentinel when requests is unavailable."""
 
 
-_TIMEOUT = getattr(requests, "Timeout", _Timeout) if requests is not None else _Timeout
+# 传输层超时哨兵：Axiom 只通过注入的 sess 出网，不依赖 requests。
+_TIMEOUT = _Timeout
 
 
 class _NoOpSession:
@@ -103,6 +99,22 @@ def _deterministic_confidence(hits: int) -> Dict:
     return {"confidence_score": score, "confidence": "high" if hits >= 2 else "medium"}
 
 
+CLEAN_VALUE = "axiom_clean_probe"
+
+
+def _neutralized(text: str, payload: str) -> str:
+    """删掉被回显的 payload 后再比较：纯反射不构成服务端差异。"""
+    import html
+    import urllib.parse
+
+    # 先反转义再抹除：页面回显常把 `'` 编成 `&#x27;`，不反转义就抹不掉。
+    stripped = html.unescape(text or "")
+    for variant in (payload, urllib.parse.quote_plus(payload), urllib.parse.quote(payload)):
+        if variant:
+            stripped = stripped.replace(variant, "")
+    return stripped
+
+
 def _measure_baseline(url, param, sess, timeout):
     samples = []
     for _ in range(3):
@@ -133,8 +145,18 @@ def check(url: str, param: str, sess: Optional[object] = None,
 
     result = {"vulnerable": False, "engine": None, "evidence": [], "payload": None,
               "rce_available": False, "confidence": "low", "confidence_score": 0.0,
-              "confidence_votes": []}
+              "confidence_votes": [], "baseline": "unavailable"}
     hits = 0
+
+    # 基线：干净值响应。指标只有"注入响应出现、基线不出现"才算证据；
+    # 基线拿不到时 fail-closed（不把"没有基线"当成命中）。
+    try:
+        r_base = sess.get(build_url(url, param, CLEAN_VALUE), timeout=timeout)
+        baseline_text = getattr(r_base, "text", "") or ""
+        result["baseline"] = "ok"
+    except Exception as e:
+        logger.debug("ssti baseline: %s", e)
+        return result
 
     context = "numeric" if param.lower() in ("id", "uid", "pid", "page") else "string"
 
@@ -146,7 +168,12 @@ def check(url: str, param: str, sess: Optional[object] = None,
         indicator = entry["indicator"]
         try:
             r = sess.get(build_url(url, param, payload), timeout=timeout)
-            if indicator in r.text:
+            # 反射防护：payload 被原样回显时，`indicator` 出现在响应里只是回显。
+            if (
+                indicator in r.text
+                and indicator not in baseline_text
+                and payload not in r.text
+            ):
                 detect_hits += 1
                 result["evidence"].append("ssti: %s => %s" % (payload[:25], indicator))
                 result["payload"] = payload
@@ -168,7 +195,11 @@ def check(url: str, param: str, sess: Optional[object] = None,
         for payload, indicator, engine_hint in alt_pairs:
             try:
                 r = sess.get(build_url(url, param, payload), timeout=timeout)
-                if indicator in r.text:
+                if (
+                    indicator in r.text
+                    and indicator not in baseline_text
+                    and payload not in r.text
+                ):
                     detect_hits += 1
                     result["evidence"].append("ssti: %s => %s (engine=%s)" % (
                         payload[:25], indicator, engine_hint))
@@ -193,7 +224,11 @@ def check(url: str, param: str, sess: Optional[object] = None,
             try:
                 r_true = sess.get(build_url(url, param, tp), timeout=timeout)
                 r_false = sess.get(build_url(url, param, fp), timeout=timeout)
-                if r_true.text != r_false.text and len(r_true.text) > 50:
+                # 去掉被回显的 payload 后仍不同，才算服务端布尔差异。
+                if (
+                    _neutralized(r_true.text, tp) != _neutralized(r_false.text, fp)
+                    and len(r_true.text) > 50
+                ):
                     result["vulnerable"] = True
                     result["evidence"].append("ssti: boolean blind (true!=false)")
                     result["payload"] = tp

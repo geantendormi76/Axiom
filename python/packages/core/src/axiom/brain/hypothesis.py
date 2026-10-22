@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from axiom.ast.models import EndpointIR
 
@@ -30,12 +30,19 @@ class ResearchDecision:
     status: str
     rationale: str
     sufficiency: EvidenceSufficiency = EvidenceSufficiency.SUFFICIENT
+    # D4: 目标控制边界与漏洞结论分开；boundary_verdict 只表达目标侧控制。
+    boundary_verdict: str = "not_assessed"
+    finding_verdict: Optional[str] = None
+    reason_code: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "status": self.status,
             "rationale": self.rationale,
             "sufficiency": self.sufficiency.value,
+            "boundary_verdict": self.boundary_verdict,
+            "finding_verdict": self.finding_verdict,
+            "reason_code": self.reason_code,
         }
 
 
@@ -43,6 +50,13 @@ class ResearchDecision:
 class SecurityInvariant:
     invariant_type: str
     statement: str
+    # 仅当 invariant_type == "response_marker" 时消费：要求在双盲复现响应体中
+    # **逐字出现**的审计标记（如检测算子实际回显的有效载荷）。
+    # 未声明时该不变量类型 Fail-Closed 裁决为 inconclusive，绝不把"无标记"当成实锤。
+    expected_markers: Tuple[str, ...] = ()
+    # 仅当 invariant_type == "response_time_floor" 时消费：复验往返耗时的下限（毫秒）。
+    # 未声明（<=0）时该类型 Fail-Closed 裁决为 inconclusive。
+    expected_min_latency_ms: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

@@ -454,6 +454,21 @@ class ExecutionTraceRecorder:
                 if decision is not None
                 else ""
             )
+            boundary_verdict = (
+                getattr(decision, "boundary_verdict", "not_assessed")
+                if decision is not None
+                else "not_assessed"
+            )
+            finding_verdict = (
+                getattr(decision, "finding_verdict", None)
+                if decision is not None
+                else None
+            )
+            reason_code = (
+                getattr(decision, "reason_code", "")
+                if decision is not None
+                else ""
+            )
 
             events = list(self._active.events)
             responses = self._extract_response_observations(case)
@@ -461,6 +476,8 @@ class ExecutionTraceRecorder:
 
             metadata = dict(getattr(case, "metadata", {}) or {})
             denial = metadata.get("denial_classification")
+            detector_meta = dict(metadata.get("detector") or {})
+            request_metrics = dict(metadata.get("request_metrics") or {})
 
             record: Dict[str, Any] = {
                 "schema_version": TRACE_SCHEMA_VERSION,
@@ -500,6 +517,12 @@ class ExecutionTraceRecorder:
                     "decision_status": decision_status,
                     "decision_sufficiency": sanitize(decision_sufficiency),
                     "decision_rationale": sanitize(decision_rationale),
+                    "boundary_verdict": sanitize(boundary_verdict),
+                    "finding_verdict": sanitize(finding_verdict),
+                    "reason_code": sanitize(reason_code),
+                    "detector": sanitize(detector_meta),
+                    "request_metrics": sanitize(request_metrics),
+                    "requests": request_metrics.get("requests", 0),
                     "attempts": responses["attempts"],
                     "attempts_count": len(responses["attempts"]),
                     "agent_turns_executed": metadata.get(

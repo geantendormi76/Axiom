@@ -1,7 +1,7 @@
 # ADR 0009 — READ_ONLY_CANARY 只读授权方法硬上限 (Read-Only Canary Method Policy)
 
 - **关联决策**：AD-07 (D7) — Real Authorized Target MVP Slice & Live Canary Boundary
-  （`docs/adr/0007-live-canary-boundary.md`、`docs/adr/AXIOM-ARCHITECTURE-DECISIONS.md`）
+  （`docs/adr/0007-live-canary-boundary.md`）
 - **类型**：D7 补充契约 (Supplementary Conformance Contract)，非对 D1–D7 v1.0-FROZEN 正文的修订
 - **状态**：PROPOSED → ENFORCED (生产 `RoEEnforcementGate` 已落地)
 - **基准日期**：2026-10-06

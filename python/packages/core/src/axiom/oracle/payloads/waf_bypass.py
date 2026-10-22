@@ -3,11 +3,6 @@ import re
 import urllib.parse
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-try:
-    import requests
-except ImportError:
-    requests = None
-
 # Pure URL encoder
 def build_url(base_url: str, param: str, value: str) -> str:
     parsed = urllib.parse.urlparse(base_url)

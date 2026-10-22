@@ -96,6 +96,78 @@ Source: `python/scripts/run_targeted_audit.py` (`parse_args`, lines ~68–78).
 | `--max-tasks` | No | `1` | Max tasks this run |
 | `--timeout` | No | `5` | Per-request timeout (seconds) |
 | `--authorization-record` | No | `None` → Fail-Closed | Path to the authorization JSON; missing = external targets blocked |
+| `--detectors` | No | off | Enable detector dispatch phase (CORS/XSS/SQLi/SSTI/CMDi/LFI/NoSQLi/SSRF) |
+| `--detector-families` | No | all wired | Comma-separated family filter (e.g. `xss,sqli`) |
+| `--max-probes` | No | `300` | Per-endpoint physical request budget; exceeded → stop, no silent continuation |
+| `--skip-mutation` | No | off | Skip the F1–F9 transformation loop (controls total egress) |
+| `--rate-limit` | No | `1.0` | Global minimum interval between physical requests (`0` disables) |
+
+### 3.1 Asset discovery (native probe, replaces external `httpx`)
+
+```bash
+uv run --project python python python/scripts/recon_probe.py \
+  --hosts <hosts.txt> \
+  --authorization-record configs/local/authorized_canary.json \
+  --out-dir artifacts/recon/<target> \
+  --timeout 8 --delay 1.0 [--max-hosts N]
+```
+
+Outputs `probe.jsonl` / `live_hosts.jsonl` / `probe-summary.json`. It sends only
+`GET /`, never follows redirects (records `Location` instead), and reports
+unauthorized hosts as `blocked_reason` with **zero** physical requests.
+Hostnames must be enumerated by an external, human-approved step (e.g.
+`subfinder`) and then **written explicitly** into `authorized_subdomains` —
+empty or wildcard entries never grant subdomains.
+
+### 3.1b Full campaign (multi-host, one command)
+
+```bash
+uv run --project python python python/scripts/campaign.py \
+  --hosts <hosts.txt> --out-root artifacts/campaign-<date> \
+  --authorization-record configs/local/authorized_canary.json \
+  --max-tasks-per-host 40 --max-probes 300 \
+  --rate-limit 1.5 --max-concurrency 2 --stop-on-waf 5
+```
+
+Runs probe → crawl → JS download → task build → audit **per host, sequentially**.
+Uncovered hosts are skipped before any request; 403/406/429 accumulation stops the
+campaign. Outputs `campaign-summary.md`, `campaign-state.json`,
+`campaign-ledger.json` (cross-run dedup) and per-host `recon/`, `js/`, `tasks.json`,
+`audit/`. Use the single-step commands below only for debugging one host.
+
+### 3.2 Bounded crawl (native, replaces external `katana`)
+
+```bash
+uv run --project python python python/scripts/recon_crawl.py \
+  --seeds <live_hosts.txt> --target-domain <host> \
+  --authorization-record configs/local/authorized_canary.json \
+  --out-dir artifacts/recon/<host> \
+  --max-depth 2 --max-requests 200 --rate-limit 1.0
+```
+
+Outputs `crawl.jsonl` / `urls.jsonl` / `javascript.jsonl` / `crawl-summary.json`.
+Hard caps on depth/requests/pages; cross-host links are never queued; redirects
+are recorded, not followed.
+
+### 3.3 JavaScript download (evidence manifest)
+
+```bash
+uv run --project python python python/scripts/download_javascript.py \
+  --input artifacts/recon/<host>/javascript.jsonl --target <host> \
+  --authorization-record configs/local/authorized_canary.json \
+  --output-dir tmp/raw_js/<host> --manifest artifacts/recon/<host>/js-manifest.jsonl \
+  --workers 4 --rate-limit 1.0
+```
+
+Only exact-host URLs are accepted; TLS verification cannot be disabled.
+
+### 3.4 Global egress throttle
+
+Every physical request (probe / crawl / download / detectors / fresh replay) passes
+through one process-wide minimum-interval limiter (`--rate-limit`) **and** a
+process-wide in-flight cap (`--max-concurrency`, default 4).
+Gate-rejected requests consume neither budget nor slot. Keep `--workers` modest:
+the cap bounds concurrency, but platform QPS policy still comes from the rules.
 
 **Run as a subprocess** (recommended; keeps argv clean):
 
@@ -151,17 +223,23 @@ Any unknown/missing/contradictory item → **NO-GO**, send no request.
 
 ## 5. Known Gaps — Do Not Auto-Fix From This Skill
 
-The current CLI entry has **not** been proven to enforce, end-to-end:
+Still **not** implemented end-to-end (ADR 0012 §6):
 
-- complete **request rate limiting** / concurrency caps,
-- explicit **stop conditions** (error-rate, latency, WAF/block, out-of-scope
-  response, real-data exposure),
-- **cross-host redirect** hard interception (stopping the chain when a redirect
-  leaves the authorized host).
+- **concurrency caps** (global min-interval throttling exists, but no max in-flight
+  limit) and platform-specific QPS policy — set both from the program rules,
+- explicit **stop conditions** beyond the per-endpoint probe budget
+  (error-rate, latency, WAF/block, real-data exposure),
+- **detector coverage** is partial: `sqli_oob`, `sqli_boolean`, `deserialization`,
+  `jwt` are reported as `unwired_families`; deterministic marker axes exist for
+  reflected XSS, error/time-based SQLi, XXE (raw body + passwd line) and
+  `unauth_access` (no-credential 2xx + PII/business markers + 404 control).
+  Every other detector hit stops at `NEEDS_VALIDATION`.
 
-These are documented gaps (see prior readiness audit). **Do not fix them from
-this skill without a separate, approved atomic task.** Report them to the
-operator if a task might trip them.
+Cross-host redirect interception is now enforced inside `HttpTransport` (each hop
+re-enters the RoE gate) — do not re-implement it in a skill or script.
+
+These are documented gaps. **Do not fix them from this skill without a separate,
+approved atomic task.** Report them to the operator if a task might trip them.
 
 ---
 

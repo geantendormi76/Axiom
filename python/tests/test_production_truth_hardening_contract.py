@@ -49,6 +49,7 @@ from axiom.oracle.denial import (
     EvidenceGrade,
 )
 from axiom.tools.transport import HttpTransport, TransportResponse
+from fixtures.capability_fixture import capability_context, local_scope
 from axiom.verifier.fresh_verifier import (
     FreshSandboxVerifier,
     PoCSpecification,
@@ -94,7 +95,8 @@ class ProductionTruthHardeningTests(unittest.TestCase):
 
     def test_01b_http_transport_enforces_secure_tls_by_default(self) -> None:
         """【真理门禁 1b】HttpTransport 经过 Tool Gateway 时同样必须默认开启 TLS 校验"""
-        transport = HttpTransport()
+        # 物理出口前置门禁要求显式 scope + 能力溯源（真实来源，非豁免）。
+        transport = HttpTransport(scope=local_scope(), skill_context=capability_context())
 
         with patch("axiom.tools.transport.CurlToolAdapter.execute") as mock_exec:
             mock_exec.return_value = Mock(

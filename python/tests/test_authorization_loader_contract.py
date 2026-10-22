@@ -145,7 +145,56 @@ class AuthorizationLoadChainContractTests(unittest.TestCase):
         rec = load_authorization_record(example_file)
         self.assertIsInstance(rec, CanaryAuthorizationRecord)
         # None -> 默认真实路径(configs/local)；该路径 absent 时返回 None（不伪造、不自动拿 example 充数）
-        self.assertIsNone(load_authorization_record(None))
+        # 【R2 隔离】默认真实路径可能因合法本地授权记录而存在，本断言只验证“absent 时返回 None”，
+        # 因此把 DEFAULT_AUTHORIZATION_PATH 指向临时目录下不存在的路径，不依赖真实本地配置。
+        # 对默认路径常量字符串的断言（上方）保持不变。
+        from unittest import mock
+        import axiom.brain.scope as _scope_mod
+
+        with tempfile.TemporaryDirectory() as wd:
+            absent = Path(wd) / "configs" / "local" / "authorized_canary.json"
+            with mock.patch.object(_scope_mod, "DEFAULT_AUTHORIZATION_PATH", absent):
+                self.assertIsNone(load_authorization_record(None))
+
+    # ---- L. 合法本地记录存在时，默认路径加载仍正常工作（R2 新增独立场景） ----
+    def test_L_local_record_present_loads_from_default_path(self) -> None:
+        """【R2】默认真实路径存在合法授权记录时：loader 正常加载且字段完整；
+        同一路径存在无效记录时必须 fail-closed（ValueError），绝不静默降级为 None。
+
+        隔离方式：把 DEFAULT_AUTHORIZATION_PATH 指向临时目录，不触碰
+        configs/local/authorized_canary.json，也不依赖其存在与否。
+        """
+        from unittest import mock
+        import axiom.brain.scope as _scope_mod
+
+        with tempfile.TemporaryDirectory() as wd:
+            local_dir = Path(wd) / "configs" / "local"
+            local_dir.mkdir(parents=True)
+            default_path = local_dir / "authorized_canary.json"
+            _write(local_dir, "authorized_canary.json", _VALID)
+
+            with mock.patch.object(_scope_mod, "DEFAULT_AUTHORIZATION_PATH", default_path):
+                # 1. 合法记录：默认路径加载成功且必备字段齐备
+                rec = load_authorization_record(None)
+                self.assertIsInstance(rec, CanaryAuthorizationRecord)
+                self.assertEqual(rec.authorization_id, "AUTH-TEST-001")
+                self.assertEqual(rec.target_domain, _TARGET)
+                self.assertEqual(rec.engagement_type, "READ_ONLY_CANARY")
+                self.assertEqual([m.upper() for m in rec.allowed_methods], ["GET", "HEAD"])
+                self.assertEqual(rec.operator_identity.get("human_operator_id"), "operator-001")
+                self.assertEqual(rec.approval_reference, "AUDIT-REF-TEST-001")
+
+                # 2. 无效记录（缺必填字段）：默认路径也必须 fail-closed，不得变成放行
+                broken = {k: v for k, v in _VALID.items() if k != "approval_reference"}
+                default_path.write_text(json.dumps(broken), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_authorization_record(None)
+
+                # 3. 无效记录（非法 JSON）：同样 fail-closed
+                default_path.write_text("{not-json", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_authorization_record(None)
+
 
     # ---- G. loaded authorization 被现有执行链正确消费 ----
     def test_G_loaded_authorship_consumed_by_roe(self) -> None:
